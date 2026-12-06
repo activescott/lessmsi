@@ -53,7 +53,9 @@ namespace LessMsi.Tests
         {
             var root = GetTestOutputDir(Path.Empty, "PathTraversal_" + testName);
             if (FileSystem.Exists(root))
+            {
                 FileSystem.RemoveDirectory(root, true);
+            }
             FileSystem.CreateDirectory(Path.Combine(root, "in", "sub"));
             FileSystem.CreateDirectory(Path.Combine(root, "out"));
             return root;
@@ -70,6 +72,7 @@ namespace LessMsi.Tests
             {
                 using (db.OpenExecuteView(updateQuery))
                 {
+                    // Executing the view applies the update; there is nothing to read from it.
                 }
                 db.Commit();
             }

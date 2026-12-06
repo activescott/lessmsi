@@ -39,7 +39,9 @@ namespace LessMsi.Msi
         public static string CombineRelativePath(string baseDirectory, string relativePath, Encoding nativeEncoding)
         {
             if (string.IsNullOrEmpty(baseDirectory))
+            {
                 throw new ArgumentNullException("baseDirectory");
+            }
             Check(relativePath, false, nativeEncoding);
             var segments = relativePath.Split(Separators).Where(segment => segment.Length > 0 && segment != ".");
             return Join(baseDirectory, segments);
@@ -58,7 +60,9 @@ namespace LessMsi.Msi
         public static string CombineFileName(string baseDirectory, string fileName, Encoding nativeEncoding)
         {
             if (string.IsNullOrEmpty(baseDirectory))
+            {
                 throw new ArgumentNullException("baseDirectory");
+            }
             Check(fileName, true, nativeEncoding);
             return Join(baseDirectory, new[] { fileName });
         }
@@ -71,35 +75,57 @@ namespace LessMsi.Msi
                 var converted = nativeEncoding.GetString(nativeEncoding.GetBytes(value));
                 var convertedReason = GetRefusalReason(converted, isFileName);
                 if (convertedReason != null)
+                {
                     reason = string.Format("in the {0} code page it becomes \"{1}\" and {2}", nativeEncoding.WebName, converted, convertedReason);
+                }
             }
             if (reason != null)
+            {
                 throw new UnsafePathException(string.Format("Refused the {0} \"{1}\" from the package because {2}. Extracting it could write outside of the output directory.", isFileName ? "file name" : "path", value, reason));
+            }
         }
 
         private static string GetRefusalReason(string value, bool isFileName)
         {
             if (value == null)
+            {
                 return "it is missing";
+            }
             if (isFileName && value.Length == 0)
+            {
                 return "it is empty";
+            }
             if (value.Length > 0 && Separators.Contains(value[0]))
+            {
                 return "it is rooted (it starts with a path separator, as UNC and \\\\?\\ paths do)";
+            }
             if (value.IndexOf(':') >= 0)
+            {
                 return "it contains ':' (a drive letter or an NTFS alternate data stream)";
+            }
             if (value.Any(c => c < ' '))
+            {
                 return "it contains a control character";
+            }
             if (isFileName && value.IndexOfAny(Separators) >= 0)
+            {
                 return "it contains a path separator";
+            }
             foreach (var segment in value.Split(Separators))
             {
                 if (!isFileName && (segment.Length == 0 || segment == "."))
+                {
                     continue;
+                }
                 // Windows drops trailing dots and spaces, so "..." or ".. " can end up meaning ".." or the directory itself.
                 if (segment.TrimEnd('.', ' ').Length == 0)
+                {
                     return "it has a '..' segment or a name made only of dots and spaces";
+                }
                 if (IsReservedDeviceName(segment))
+                {
                     return string.Format("\"{0}\" is a reserved device name", segment);
+                }
             }
             return null;
         }
@@ -117,7 +143,9 @@ namespace LessMsi.Msi
             foreach (var segment in segments)
             {
                 if (!Separators.Contains(result[result.Length - 1]))
+                {
                     result.Append(System.IO.Path.DirectorySeparatorChar);
+                }
                 result.Append(segment);
             }
             return result.ToString();

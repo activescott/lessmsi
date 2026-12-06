@@ -210,7 +210,9 @@ namespace LessMsi.Tests
                 public override char GetNextChar()
                 {
                     if (!_pending)
+                    {
                         return '\0';
+                    }
                     _pending = false;
                     return _replacement;
                 }
@@ -218,7 +220,9 @@ namespace LessMsi.Tests
                 public override bool MovePrevious()
                 {
                     if (_pending)
+                    {
                         return false;
+                    }
                     _pending = true;
                     return true;
                 }
