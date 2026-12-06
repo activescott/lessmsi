@@ -90,6 +90,7 @@
     <Compile Include="MspTests.cs" />
     <Compile Include="OleStorageTests.cs" />
     <Compile Include="PathContainmentTests.cs" />
+    <Compile Include="PathTraversalTests.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="TestBase.cs" />
   </ItemGroup>
