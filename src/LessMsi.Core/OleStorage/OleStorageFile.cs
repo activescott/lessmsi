@@ -184,7 +184,7 @@ namespace LessMsi.OleStorage
 				{
 					var streamsBase = Path.Combine(BasePath, Path.GetFileName(_oleStorageFilePath.FullPathString) + "_streams");
 					FileSystem.CreateDirectory(streamsBase);
-					File.WriteAllBytes(Path.Combine(streamsBase, stream.Name).FullPathString, rawStream.ReadBytes((int)rawStream.BaseStream.Length));
+					File.WriteAllBytes(Msi.PathContainment.CombineFileName(streamsBase.FullPathString, stream.Name), rawStream.ReadBytes((int)rawStream.BaseStream.Length));
 					writer.WriteAttributeString("name", stream.Name);
 					writer.WriteAttributeString("data", hexData);
 					writer.WriteEndElement();

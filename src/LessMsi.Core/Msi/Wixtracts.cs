@@ -29,6 +29,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Packaging;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using LessMsi.OleStorage;
 using LibMSPackN;
@@ -332,7 +333,8 @@ namespace LessMsi.Msi
 					        var entry = fileEntryMap[compressedFile.Filename];
 					        progress.ReportProgress(ExtractionActivity.ExtractingFile, entry.LongFileName, filesExtractedSoFar);
 					        string targetDirectoryForFile = GetTargetDirectory(outputDir, entry.Directory);
-                            LessIO.Path destName = LessIO.Path.Combine(targetDirectoryForFile, entry.LongFileName);
+                            // libmspack gets the destination as an ANSI string, so names are also checked as they read in the ANSI code page.
+                            LessIO.Path destName = new LessIO.Path(PathContainment.CombineFileName(targetDirectoryForFile, entry.LongFileName, Encoding.Default));
 					        if (IsExtractionModeAllowsDuplicates(extractionMode) && FileSystem.Exists(destName))
 					        {
 						        Debug.Fail(string.Format("output file '{0}' already exists. We'll make it unique, but this is probably a strange msi or a bug in this program.", destName));
@@ -476,7 +478,7 @@ namespace LessMsi.Msi
 
 	    private static string GetTargetDirectory(string rootDirectory, MsiDirectory relativePath)
         {
-            LessIO.Path fullPath = LessIO.Path.Combine(rootDirectory, relativePath.GetPath());
+            LessIO.Path fullPath = new LessIO.Path(PathContainment.CombineRelativePath(rootDirectory, relativePath.GetPath(), Encoding.Default));
             if (!FileSystem.Exists(fullPath))
             {
                 FileSystem.CreateDirectory(fullPath);
@@ -520,7 +522,8 @@ namespace LessMsi.Msi
 								extract = true;
 								cabSourceName = cabSourceName.Substring(1);
 							}
-							Path localCabFile = Path.Combine(outputDir, cabSourceName);
+							// Checked before anything is written, copied or later deleted at this path. It also makes cabSourceName safe to use for originalCabFile below.
+							Path localCabFile = new Path(PathContainment.CombineFileName(outputDir, cabSourceName, Encoding.Default));
 							if (extract)
 							{
 								// extract cabinet, then explode all of the files to a temp directory
