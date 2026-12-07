@@ -82,6 +82,7 @@
     </Compile>
     <Compile Include="CommandLineExtractTests.cs" />
     <Compile Include="CompareEntriesResult.cs" />
+    <Compile Include="DirectoryCycleTests.cs" />
     <Compile Include="FileEntry.cs" />
     <Compile Include="FileEntryGraph.cs" />
     <Compile Include="GUITests.cs" />
