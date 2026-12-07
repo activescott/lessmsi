@@ -89,6 +89,18 @@ namespace LessMsi.Tests
             Assert.Contains("'..'", e.Message);
         }
 
+        [Fact]
+        public void RefusalMessageEscapesControlCharacters()
+        {
+            var e = Assert.Throws<UnsafePathException>(() => PathContainment.CombineFileName(BaseDir, "evil\u001b[2J.txt"));
+            Assert.DoesNotContain(e.Message, c => c < ' ');
+            Assert.Contains(@"evil\u001b[2J.txt", e.Message);
+
+            e = Assert.Throws<UnsafePathException>(() => PathContainment.CombineRelativePath(BaseDir, "SourceDir\\\u001b]0;title\u0007"));
+            Assert.DoesNotContain(e.Message, c => c < ' ');
+            Assert.Contains(@"SourceDir\\u001b]0;title\u0007", e.Message);
+        }
+
         [Theory]
         [InlineData(@"C:\Startup")]
         [InlineData(@"C:Startup")]
