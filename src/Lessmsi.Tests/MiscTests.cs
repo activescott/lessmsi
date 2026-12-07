@@ -140,5 +140,58 @@ namespace LessMsi.Tests
         {
             ExtractAndCompareToMaster("IviNetSharedComponents32_Fx20_1.3.0.msi");
         }
+
+        /// <summary>
+        /// From https://github.com/activescott/lessmsi/issues/320
+        /// </summary>
+        [Fact]
+        public void EmbeddedCabDoesNotReplaceExistingFileInOutputDir()
+        {
+            var msiFileName = "ExtractOnlySomeFiles.msi";
+            var cabName = GetEmbeddedCabName(GetMsiTestFile(msiFileName));
+            var outputDir = GetTestOutputDir(Path.Empty, "EmbeddedCabExistingFile");
+            if (FileSystem.Exists(outputDir))
+            {
+                FileSystem.RemoveDirectory(outputDir, true);
+            }
+            FileSystem.CreateDirectory(outputDir);
+            var existingFile = Path.Combine(outputDir, cabName);
+            const string existingContent = "file the user already had in the output folder";
+            System.IO.File.WriteAllText(existingFile.PathString, existingContent);
+
+            LessMsi.Msi.Wixtracts.ExtractFiles(GetMsiTestFile(msiFileName), outputDir.PathString);
+
+            Assert.True(FileSystem.Exists(existingFile), "The existing file named like the embedded cab was deleted.");
+            Assert.Equal(existingContent, System.IO.File.ReadAllText(existingFile.PathString));
+            Assert.Equal(new[] { existingFile.PathString }, System.IO.Directory.GetFiles(outputDir.PathString));
+        }
+
+        private static string GetEmbeddedCabName(Path msi)
+        {
+            var db = new Microsoft.Tools.WindowsInstallerXml.Msi.Database(msi.PathString, Microsoft.Tools.WindowsInstallerXml.Msi.OpenDatabase.ReadOnly);
+            try
+            {
+                using (var view = db.OpenExecuteView("SELECT `Cabinet` FROM `Media`"))
+                {
+                    Microsoft.Tools.WindowsInstallerXml.Msi.Record record;
+                    while (view.Fetch(out record))
+                    {
+                        using (record)
+                        {
+                            string cabinet = record[1];
+                            if (!string.IsNullOrEmpty(cabinet) && cabinet.StartsWith("#"))
+                            {
+                                return cabinet.Substring(1);
+                            }
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                db.Close();
+            }
+            throw new System.InvalidOperationException("No embedded cab found in " + msi.PathString);
+        }
     }
 }
