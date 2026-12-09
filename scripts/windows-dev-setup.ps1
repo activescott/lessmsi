@@ -53,69 +53,69 @@ function Install-Step([string]$Name, [scriptblock]$Test, [scriptblock]$Install) 
     $script:changed += $Name
 }
 
-function Test-VsBuildTools {
+function Test-VsBuildTool {
     if (-not (Test-Path $vswhere)) { return $false }
     $found = & $vswhere -products Microsoft.VisualStudio.Product.BuildTools -version '[17.14,17.15)' -requires $vsComponents -property installationPath
     [bool]$found
 }
 
-Install-Step 'Git 2.56.1.windows.2' {
+Install-Step -Name 'Git 2.56.1.windows.2' -Test {
     (Test-Path $gitExe) -and ((& $gitExe --version) -eq 'git version 2.56.1.windows.2')
-} {
-    $file = Get-Download 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe' `
-        'Git-2.56.1.2-64-bit.exe' SHA256 '4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f'
+} -Install {
+    $file = Get-Download -Url 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe' `
+        -Name 'Git-2.56.1.2-64-bit.exe' -Algorithm SHA256 -Hash '4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f'
     Invoke-Installer $file '/VERYSILENT /NORESTART /NOCANCEL /SP- /SUPPRESSMSGBOXES'
 }
 
-Install-Step 'GitHub CLI 2.106.1' {
+Install-Step -Name 'GitHub CLI 2.106.1' -Test {
     (Test-Path $ghExe) -and (@(& $ghExe --version)[0] -like 'gh version 2.106.1 *')
-} {
-    $file = Get-Download 'https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_windows_amd64.msi' `
-        'gh_2.106.1_windows_amd64.msi' SHA256 '0be401e485c1be981fc0c01fda32f2582efeb0d002e5598b297b5ebb948482ed'
+} -Install {
+    $file = Get-Download -Url 'https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_windows_amd64.msi' `
+        -Name 'gh_2.106.1_windows_amd64.msi' -Algorithm SHA256 -Hash '0be401e485c1be981fc0c01fda32f2582efeb0d002e5598b297b5ebb948482ed'
     Invoke-Installer 'msiexec.exe' "/i `"$file`" /qn /norestart"
 }
 
 # The aka.ms/vs/17/release bootstrapper redirects to this fixed-version URL; Microsoft puts the file's SHA-256 in its path.
-Install-Step 'Visual Studio Build Tools 2022 17.14 with the .NET Framework 4.8 targeting pack' { Test-VsBuildTools } {
-    $file = Get-Download 'https://download.visualstudio.microsoft.com/download/pr/b56fea77-2133-4e37-9404-fb00a1e401b8/93badd0a5cd03cf0cd91b881a9c2e1f7513b5e7a8a698a2468bc2fa8b3de4f96/vs_BuildTools.exe' `
-        'vs_BuildTools.exe' SHA256 '93badd0a5cd03cf0cd91b881a9c2e1f7513b5e7a8a698a2468bc2fa8b3de4f96'
+Install-Step -Name 'Visual Studio Build Tools 2022 17.14 with the .NET Framework 4.8 targeting pack' -Test { Test-VsBuildTool } -Install {
+    $file = Get-Download -Url 'https://download.visualstudio.microsoft.com/download/pr/b56fea77-2133-4e37-9404-fb00a1e401b8/93badd0a5cd03cf0cd91b881a9c2e1f7513b5e7a8a698a2468bc2fa8b3de4f96/vs_BuildTools.exe' `
+        -Name 'vs_BuildTools.exe' -Algorithm SHA256 -Hash '93badd0a5cd03cf0cd91b881a9c2e1f7513b5e7a8a698a2468bc2fa8b3de4f96'
     $adds = ($vsComponents | ForEach-Object { "--add $_" }) -join ' '
     Invoke-Installer $file "--quiet --wait --norestart --nocache --installPath `"$vsPath`" $adds"
 }
 
-Install-Step '.NET SDK 10.0.405' { Test-Path 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' } {
-    $file = Get-Download 'https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.exe' `
-        'dotnet-sdk-10.0.405-win-x64.exe' SHA512 'ec357d38b3fdc215d7742902d40253b4927384c765abe0e3e066d42e0641b7bd7aa05f0b76bf1e8887e7fcb2d8796abea447c87d245c7b801262f4a354af8be3'
+Install-Step -Name '.NET SDK 10.0.405' -Test { Test-Path 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' } -Install {
+    $file = Get-Download -Url 'https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.exe' `
+        -Name 'dotnet-sdk-10.0.405-win-x64.exe' -Algorithm SHA512 -Hash 'ec357d38b3fdc215d7742902d40253b4927384c765abe0e3e066d42e0641b7bd7aa05f0b76bf1e8887e7fcb2d8796abea447c87d245c7b801262f4a354af8be3'
     Invoke-Installer $file '/install /quiet /norestart'
 }
 
 # WiX publishes no hash for 3.14.1; this pins the SHA-256 of the release asset as downloaded on 2026-12-09.
 # The binaries zip is used because the wix314.exe installer needs .NET Framework 3.5, which Server 2022 lacks.
-Install-Step 'WiX Toolset 3.14.1' {
+Install-Step -Name 'WiX Toolset 3.14.1' -Test {
     (Test-Path "$wixDir\candle.exe") -and ((Get-Item "$wixDir\candle.exe").VersionInfo.FileVersion -eq '3.14.1.8722')
-} {
-    $file = Get-Download 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' `
-        'wix314-binaries.zip' SHA256 '6AC824E1642D6F7277D0ED7EA09411A508F6116BA6FAE0AA5F2C7DAA2FF43D31'
+} -Install {
+    $file = Get-Download -Url 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' `
+        -Name 'wix314-binaries.zip' -Algorithm SHA256 -Hash '6AC824E1642D6F7277D0ED7EA09411A508F6116BA6FAE0AA5F2C7DAA2FF43D31'
     if (Test-Path $wixDir) { Remove-Item -Recurse -Force $wixDir }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($file, $wixDir)
 }
 
 # NuGet publishes no hash for nuget.exe; this pins the SHA-256 of the Microsoft-signed 6.14.0 download.
-Install-Step 'NuGet 6.14.0' {
+Install-Step -Name 'NuGet 6.14.0' -Test {
     (Test-Path "$nugetDir\nuget.exe") -and ((Get-FileHash -Algorithm SHA256 "$nugetDir\nuget.exe").Hash -eq $nugetSha256)
-} {
-    $file = Get-Download 'https://dist.nuget.org/win-x86-commandline/v6.14.0/nuget.exe' 'nuget.exe' SHA256 $nugetSha256
+} -Install {
+    $file = Get-Download -Url 'https://dist.nuget.org/win-x86-commandline/v6.14.0/nuget.exe' -Name 'nuget.exe' -Algorithm SHA256 -Hash $nugetSha256
     New-Item -ItemType Directory -Force $nugetDir | Out-Null
     Copy-Item -Force $file "$nugetDir\nuget.exe"
 }
 
 # The UpdateChocolatey target in lessmsi.msbuild runs `choco pack` and fails the build without it.
-Install-Step 'Chocolatey 2.7.5' {
+Install-Step -Name 'Chocolatey 2.7.5' -Test {
     (Test-Path $chocoExe) -and ((& $chocoExe --version) -eq '2.7.5')
-} {
-    $file = Get-Download 'https://github.com/chocolatey/choco/releases/download/2.7.5/chocolatey.2.7.5.nupkg' `
-        'chocolatey.2.7.5.zip' SHA256 'f86f99a18d236c2f99e6f67a20be7adc65c6c7756bf6cf3b43759e7ec0aa5839'
+} -Install {
+    $file = Get-Download -Url 'https://github.com/chocolatey/choco/releases/download/2.7.5/chocolatey.2.7.5.nupkg' `
+        -Name 'chocolatey.2.7.5.zip' -Algorithm SHA256 -Hash 'f86f99a18d236c2f99e6f67a20be7adc65c6c7756bf6cf3b43759e7ec0aa5839'
     $unpacked = Join-Path $downloads 'chocolatey.2.7.5'
     if (Test-Path $unpacked) { Remove-Item -Recurse -Force $unpacked }
     Expand-Archive -Path $file -DestinationPath $unpacked
