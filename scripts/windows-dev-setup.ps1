@@ -56,7 +56,16 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 
 $downloads = Join-Path $env:ProgramData 'windows-dev-setup'
+# Anything a non-admin can write here could be swapped in after the hash check and then run elevated.
+function Get-OwnerSid([string]$Path) { (Get-Acl $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value }
+if (Test-Path $downloads) {
+    $paths = @($downloads) + @(Get-ChildItem -Force -Recurse $downloads | ForEach-Object FullName)
+    $untrusted = @($paths | Where-Object { (Get-OwnerSid $_) -notin 'S-1-5-32-544', 'S-1-5-18' })
+    if ((Get-OwnerSid $downloads) -ne 'S-1-5-32-544' -or $untrusted) { Remove-Item -Recurse -Force $downloads }
+}
 New-Item -ItemType Directory -Force $downloads | Out-Null
+& icacls.exe $downloads /setowner '*S-1-5-32-544' /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls could not lock down $downloads (exit $LASTEXITCODE). Nothing was installed." }
 $changed = @()
 $rebootNeeded = $false
 
