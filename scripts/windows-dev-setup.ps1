@@ -68,7 +68,7 @@ Install-Step 'Git 2.56.1.windows.2' {
 }
 
 Install-Step 'GitHub CLI 2.106.1' {
-    (Test-Path $ghExe) -and ((& $ghExe --version)[0] -like 'gh version 2.106.1 *')
+    (Test-Path $ghExe) -and (@(& $ghExe --version)[0] -like 'gh version 2.106.1 *')
 } {
     $file = Get-Download 'https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_windows_amd64.msi' `
         'gh_2.106.1_windows_amd64.msi' SHA256 '0be401e485c1be981fc0c01fda32f2582efeb0d002e5598b297b5ebb948482ed'
@@ -135,11 +135,11 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 $missing = @()
 $checks = [ordered]@{
     'git'                   = { git --version }
-    'gh'                    = { (gh --version)[0] }
-    'msbuild'               = { (msbuild -version -nologo)[-1] }
+    'gh'                    = { @(gh --version)[0] }
+    'msbuild'               = { @(msbuild -version -nologo)[-1] }
     '.NET 4.8 ref assembly' = { (Get-Item 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8\mscorlib.dll').FullName }
     'dotnet'                = { dotnet --version }
-    'candle'                = { (Get-Command candle.exe).Version.ToString() }
+    'candle'                = { (Get-Command candle.exe).FileVersionInfo.FileVersion }
     'nuget'                 = { (nuget help)[0] }
     'choco'                 = { choco --version }
 }
