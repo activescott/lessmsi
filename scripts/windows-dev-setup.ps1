@@ -1,3 +1,48 @@
+<#
+.SYNOPSIS
+Installs the toolchain that builds and tests lessmsi on a fresh Windows Server 2022 host.
+
+.DESCRIPTION
+Provisions a Windows build host (the win-test VM) so lessmsi can be built with
+msbuild and tested with xunit outside AppVeyor. It installs pinned versions of
+Git, GitHub CLI, Visual Studio Build Tools 2022 17.14 (MSBuild, Roslyn and the
+.NET Framework 4.8 targeting pack and SDK), the .NET SDK, WiX Toolset, NuGet
+and Chocolatey (the UpdateChocolatey target in lessmsi.msbuild runs choco pack).
+
+Every download is checked against a pinned hash before it runs. A hash mismatch
+deletes the file and stops the script before anything is installed from it.
+Installers are downloaded to C:\ProgramData\windows-dev-setup. The script also
+adds the MSBuild, WiX and NuGet folders to the machine PATH.
+
+It is idempotent: each step is skipped when its tool is already at the pinned
+version, so a second run prints "unchanged" for each tool and "nothing changed".
+It holds no credentials and does not create or change user accounts.
+
+.EXAMPLE
+# From an administrator PowerShell, in a clone of this repository:
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-dev-setup.ps1
+
+Over SSH, log in as an account in the Administrators group and run the same command.
+
+.NOTES
+Requirements: Windows PowerShell 5.1 or later, an elevated session (the script
+throws before installing anything if it is not elevated), and internet access
+to github.com, download.visualstudio.microsoft.com, builds.dotnet.microsoft.com
+and dist.nuget.org.
+The script takes no parameters.
+
+Output: one line per tool ("unchanged" or "installing"), then a "check" line
+per tool with the version found. Exit code 0 means every tool checked out.
+Exit code 1 means a tool is MISSING after setup; read the output above it, fix
+the cause and rerun. An installer failure or a hash mismatch throws instead.
+If an installer asks for a reboot, the script says so at the end: restart
+Windows before building.
+
+After it succeeds, open a new session (so the PATH change applies), clone
+lessmsi, build it as appveyor.yml does and run the tests with the xunit console runner:
+  msbuild .\src\.build\lessmsi.msbuild /p:TheVersion=0.0.1
+  .\src\packages\xunit.runner.console.2.1.0\tools\xunit.console.x86.exe .\src\.deploy\LessMsi.Tests.dll
+#>
 #Requires -Version 5.1
 
 $ErrorActionPreference = 'Stop'
