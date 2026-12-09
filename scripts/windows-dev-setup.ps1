@@ -6,13 +6,13 @@ Installs the toolchain that builds and tests lessmsi on a fresh Windows Server 2
 Provisions a Windows build host (the win-test VM) so lessmsi can be built with
 msbuild and tested with xunit outside AppVeyor. It installs pinned versions of
 Git, GitHub CLI, Visual Studio Build Tools 2022 17.14 (MSBuild, Roslyn and the
-targeting pack and SDK for .NET Framework 4.8), the .NET SDK, WiX Toolset, NuGet
+targeting pack and SDK for .NET Framework 4.8), NuGet
 and Chocolatey (the UpdateChocolatey target in lessmsi.msbuild runs choco pack).
 
 Every download is checked against a pinned hash before it runs. A hash mismatch
 deletes the file and stops the script before anything is installed from it.
 Installers are downloaded to C:\ProgramData\windows-dev-setup. The script also
-adds the MSBuild, WiX and NuGet folders to the machine PATH.
+adds the MSBuild and NuGet folders to the machine PATH.
 
 It is idempotent: each step is skipped when its tool is already at the pinned
 version, so a second run prints "unchanged" for each tool and "nothing changed".
@@ -27,7 +27,7 @@ Over SSH, log in as an account in the Administrators group and run the same comm
 .NOTES
 Requirements: Windows PowerShell 5.1 or later, an elevated session (the script
 throws before installing anything if it is not elevated), and internet access
-to github.com, download.visualstudio.microsoft.com, builds.dotnet.microsoft.com
+to github.com, download.visualstudio.microsoft.com
 and dist.nuget.org.
 The script takes no parameters.
 
@@ -75,7 +75,6 @@ $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe
 $vsPath = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools'
 $vsComponents = 'Microsoft.VisualStudio.Workload.MSBuildTools', 'Microsoft.VisualStudio.Component.Roslyn.Compiler',
     'Microsoft.Net.Component.4.8.TargetingPack', 'Microsoft.Net.Component.4.8.SDK'
-$wixDir = 'C:\Program Files (x86)\WiX Toolset v3.14\bin'
 $nugetDir = 'C:\Program Files\NuGet'
 $nugetSha256 = '92DBED160DDEE0F64B901E907439E021211B428E57C089ECC12FC38DCC4BD9A5'
 $chocoExe = 'C:\ProgramData\chocolatey\bin\choco.exe'
@@ -147,24 +146,6 @@ Install-Step -Name 'Visual Studio Build Tools 2022 17.14 with the .NET Framework
     Invoke-Installer $file "--quiet --wait --norestart --nocache --installPath `"$vsPath`" $adds"
 }
 
-Install-Step -Name '.NET SDK 10.0.405' -Test { Test-Path 'C:\Program Files\dotnet\sdk\10.0.405\dotnet.dll' } -Install {
-    $file = Get-Download -Url 'https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.exe' `
-        -Name 'dotnet-sdk-10.0.405-win-x64.exe' -Algorithm SHA512 -Hash 'ec357d38b3fdc215d7742902d40253b4927384c765abe0e3e066d42e0641b7bd7aa05f0b76bf1e8887e7fcb2d8796abea447c87d245c7b801262f4a354af8be3'
-    Invoke-Installer $file '/install /quiet /norestart'
-}
-
-# WiX publishes no hash for 3.14.1; this pins the SHA-256 of the release asset as downloaded on 2026-12-09.
-# The binaries zip is used because the wix314.exe installer needs .NET Framework 3.5, which Server 2022 lacks.
-Install-Step -Name 'WiX Toolset 3.14.1' -Test {
-    (Test-Path "$wixDir\candle.exe") -and ((Get-Item "$wixDir\candle.exe").VersionInfo.FileVersion -eq '3.14.1.8722')
-} -Install {
-    $file = Get-Download -Url 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' `
-        -Name 'wix314-binaries.zip' -Algorithm SHA256 -Hash '6AC824E1642D6F7277D0ED7EA09411A508F6116BA6FAE0AA5F2C7DAA2FF43D31'
-    if (Test-Path $wixDir) { Remove-Item -Recurse -Force $wixDir }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::ExtractToDirectory($file, $wixDir)
-}
-
 # NuGet publishes no hash for nuget.exe; this pins the SHA-256 of the Microsoft-signed 6.14.0 download.
 Install-Step -Name 'NuGet 6.14.0' -Test {
     (Test-Path "$nugetDir\nuget.exe") -and ((Get-FileHash -Algorithm SHA256 "$nugetDir\nuget.exe").Hash -eq $nugetSha256)
@@ -187,7 +168,7 @@ Install-Step -Name 'Chocolatey 2.7.5' -Test {
 }
 
 $environmentKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
-foreach ($dir in "$vsPath\MSBuild\Current\Bin", $wixDir, $nugetDir) {
+foreach ($dir in "$vsPath\MSBuild\Current\Bin", $nugetDir) {
     $machinePath = (Get-Item $environmentKey).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
     if (($machinePath -split ';') -notcontains $dir) {
         Set-ItemProperty $environmentKey -Name Path -Type ExpandString -Value ($machinePath.TrimEnd(';') + ';' + $dir)
@@ -202,8 +183,6 @@ $checks = [ordered]@{
     'gh'                    = { @(gh --version)[0] }
     'msbuild'               = { @(msbuild -version -nologo)[-1] }
     '.NET 4.8 ref assembly' = { (Get-Item 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8\mscorlib.dll').FullName }
-    'dotnet'                = { dotnet --version }
-    'candle'                = { (Get-Command candle.exe).FileVersionInfo.FileVersion }
     'nuget'                 = { (nuget help)[0] }
     'choco'                 = { choco --version }
 }
