@@ -6,7 +6,7 @@ Installs the toolchain that builds and tests lessmsi on a fresh Windows Server 2
 Provisions a Windows build host (the win-test VM) so lessmsi can be built with
 msbuild and tested with xunit outside AppVeyor. It installs pinned versions of
 Git, GitHub CLI, Visual Studio Build Tools 2022 17.14 (MSBuild, Roslyn and the
-.NET Framework 4.8 targeting pack and SDK), the .NET SDK, WiX Toolset, NuGet
+targeting pack and SDK for .NET Framework 4.8), the .NET SDK, WiX Toolset, NuGet
 and Chocolatey (the UpdateChocolatey target in lessmsi.msbuild runs choco pack).
 
 Every download is checked against a pinned hash before it runs. A hash mismatch
@@ -41,7 +41,7 @@ Windows before building.
 After it succeeds, open a new session (so the PATH change applies), clone
 lessmsi, build it as appveyor.yml does and run the tests with the xunit console runner:
   msbuild .\src\.build\lessmsi.msbuild /p:TheVersion=0.0.1
-  .\src\packages\xunit.runner.console.2.1.0\tools\xunit.console.x86.exe .\src\.deploy\LessMsi.Tests.dll
+  & .\src\packages\xunit.runner.console.2.1.0\tools\xunit.console.x86.exe .\src\.deploy\LessMsi.Tests.dll
 #>
 #Requires -Version 5.1
 
