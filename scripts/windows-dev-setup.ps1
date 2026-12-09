@@ -82,12 +82,22 @@ $chocoExe = 'C:\ProgramData\chocolatey\bin\choco.exe'
 
 function Get-Download([string]$Url, [string]$Name, [string]$Algorithm, [string]$Hash) {
     $path = Join-Path $downloads $Name
-    if (-not (Test-Path $path)) { Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $path }
-    $actual = (Get-FileHash -Algorithm $Algorithm $path).Hash
+    $partial = "$path.partial"
+    if (-not (Test-Path $path)) {
+        if (Test-Path $partial) { Remove-Item $partial }
+        try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 600 -Uri $Url -OutFile $partial }
+        catch {
+            if (Test-Path $partial) { Remove-Item $partial }
+            throw "Downloading $Url failed: $($_.Exception.Message) Nothing was installed. Check the network and rerun this script."
+        }
+        $received = $partial
+    } else { $received = $path }
+    $actual = (Get-FileHash -Algorithm $Algorithm $received).Hash
     if ($actual -ne $Hash) {
-        Remove-Item $path
-        throw "$Name from $Url has $Algorithm $actual, expected $Hash. The file was deleted and nothing was installed from it. Check the vendor's release page before changing the pin."
+        Remove-Item $received
+        throw "$Name from $Url has $Algorithm $actual, expected $Hash. The file was deleted and nothing was installed from it. Rerun once in case the download was cut short; if it fails again, check the vendor's release page before changing the pin."
     }
+    if ($received -eq $partial) { Move-Item $partial $path }
     $path
 }
 
