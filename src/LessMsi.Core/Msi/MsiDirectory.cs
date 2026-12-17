@@ -25,6 +25,7 @@
 
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using Microsoft.Tools.WindowsInstallerXml.Msi;
 using System.Diagnostics;
@@ -232,6 +233,19 @@ namespace LessMsi.Msi
 
                 dir._parent = parent;
                 parent._children.Add(dir);
+            }
+
+            // GetPath walks up the parents, so a cycle in Directory_Parent would make it loop forever.
+            foreach (MsiDirectory dir in directoriesByDirID.Values)
+            {
+                HashSet<MsiDirectory> seen = new HashSet<MsiDirectory>();
+                for (MsiDirectory ancestor = dir; ancestor != null; ancestor = ancestor._parent)
+                {
+                    if (!seen.Add(ancestor))
+                    {
+                        throw new InvalidDataException(string.Format("The MSI is corrupt: directory '{0}' is its own ancestor in the Directory table.", ancestor.Directory));
+                    }
+                }
             }
             // return the values:
             rootDirectories = (MsiDirectory[])rootDirectoriesList.ToArray(typeof(MsiDirectory));
