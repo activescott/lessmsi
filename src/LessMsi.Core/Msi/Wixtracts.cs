@@ -70,7 +70,7 @@ namespace LessMsi.Msi
                 lock (this)
                 {
                     _activity = activity;
-                    _currentFileName = currentFileName;
+                    _currentFileName = PathContainment.EscapeControlCharacters(currentFileName);
                     _filesExtracted = filesExtractedSoFar;
 
                     if (this.IsCompleted)
@@ -331,10 +331,10 @@ namespace LessMsi.Msi
 					        if (!fileEntryMap.ContainsKey(compressedFile.Filename))
 						        continue;
 					        var entry = fileEntryMap[compressedFile.Filename];
-					        progress.ReportProgress(ExtractionActivity.ExtractingFile, entry.LongFileName, filesExtractedSoFar);
 					        string targetDirectoryForFile = GetTargetDirectory(outputDir, entry.Directory);
                             // libmspack gets the destination as an ANSI string, so names are also checked as they read in the ANSI code page.
                             LessIO.Path destName = new LessIO.Path(PathContainment.CombineFileName(targetDirectoryForFile, entry.LongFileName, Encoding.Default));
+					        progress.ReportProgress(ExtractionActivity.ExtractingFile, entry.LongFileName, filesExtractedSoFar);
 					        if (IsExtractionModeAllowsDuplicates(extractionMode) && FileSystem.Exists(destName))
 					        {
 						        Debug.Fail(string.Format("output file '{0}' already exists. We'll make it unique, but this is probably a strange msi or a bug in this program.", destName));

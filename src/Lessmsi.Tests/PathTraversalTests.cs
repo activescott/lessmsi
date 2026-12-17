@@ -49,6 +49,20 @@ namespace LessMsi.Tests
             Assert.False(FileSystem.Exists(Path.Combine(root, "out", "escaped.cab")), "A cab was copied outside of the output directory.");
         }
 
+        [Fact]
+        public void CommandLineOutputForRefusedNameHasNoControlCharacters()
+        {
+            var root = PrepareTestDir("ControlCharacterInFileName");
+            var msi = CraftMsi(root, "UPDATE `File` SET `FileName` = 'evil\u001b[2J.txt'");
+
+            string consoleOutput = null;
+            Assert.Throws<ExitCodeException>(() => RunCommandLine(string.Format("x \"{0}\" \"{1}\\\\\"", msi.PathString, Path.Combine(root, "out", "extract").PathString), out consoleOutput));
+
+            Assert.Contains("Refused the file name", consoleOutput);
+            // The output is read line by line, so the only line breaks left in it are the ones the test adds.
+            Assert.DoesNotContain(consoleOutput, c => c < ' ' && c != '\t' && c != '\r' && c != '\n');
+        }
+
         private Path PrepareTestDir(string testName)
         {
             var root = GetTestOutputDir(Path.Empty, "PathTraversal_" + testName);
