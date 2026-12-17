@@ -526,6 +526,8 @@ namespace LessMsi.Msi
 							Path localCabFile = new Path(PathContainment.CombineFileName(outputDir, cabSourceName, Encoding.Default));
 							if (extract)
 							{
+								// The package chooses cabSourceName, so a file of that name may already be in the output directory. Use a name of our own so it is never replaced or deleted.
+								localCabFile = Path.Combine(new Path(outputDir), Guid.NewGuid().ToString("N") + ".cab");
 								// extract cabinet, then explode all of the files to a temp directory
 								ExtractCabFromPackage(localCabFile, cabSourceName, msidb, msi);
 							}
