@@ -64,7 +64,9 @@ if (Test-Path $downloads) {
     if ((Get-OwnerSid $downloads) -ne 'S-1-5-32-544' -or $untrusted) { Remove-Item -Recurse -Force $downloads }
 }
 New-Item -ItemType Directory -Force $downloads | Out-Null
-& icacls.exe $downloads /setowner '*S-1-5-32-544' /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+& icacls.exe $downloads /setowner '*S-1-5-32-544' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls could not lock down $downloads (exit $LASTEXITCODE). Nothing was installed." }
+& icacls.exe $downloads /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "icacls could not lock down $downloads (exit $LASTEXITCODE). Nothing was installed." }
 $changed = @()
 $rebootNeeded = $false
