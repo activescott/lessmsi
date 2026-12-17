@@ -76,13 +76,35 @@ namespace LessMsi.Msi
                 var convertedReason = GetRefusalReason(converted, isFileName);
                 if (convertedReason != null)
                 {
-                    reason = string.Format("in the {0} code page it becomes \"{1}\" and {2}", nativeEncoding.WebName, converted, convertedReason);
+                    reason = string.Format("in the {0} code page it becomes \"{1}\" and {2}", nativeEncoding.WebName, EscapeControlCharacters(converted), convertedReason);
                 }
             }
             if (reason != null)
             {
-                throw new UnsafePathException(string.Format("Refused the {0} \"{1}\" from the package because {2}. Extracting it could write outside of the output directory.", isFileName ? "file name" : "path", value, reason));
+                throw new UnsafePathException(string.Format("Refused the {0} \"{1}\" from the package because {2}. Extracting it could write outside of the output directory.", isFileName ? "file name" : "path", EscapeControlCharacters(value), reason));
             }
+        }
+
+        // Names from a package end up on a console or in a dialog, so control characters (escape sequences included) are written out as \uXXXX.
+        internal static string EscapeControlCharacters(string value)
+        {
+            if (value == null || !value.Any(c => c < ' '))
+            {
+                return value;
+            }
+            var result = new StringBuilder(value.Length + 8);
+            foreach (var c in value)
+            {
+                if (c < ' ')
+                {
+                    result.AppendFormat("\\u{0:x4}", (int)c);
+                }
+                else
+                {
+                    result.Append(c);
+                }
+            }
+            return result.ToString();
         }
 
         private static string GetRefusalReason(string value, bool isFileName)
