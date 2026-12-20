@@ -201,3 +201,14 @@ lessmsi is released under the MIT license; see [LICENSE](LICENSE).
 * Upstream project and issue tracker: <https://github.com/activescott/lessmsi>
 * Documentation wiki (including the command line reference): <https://github.com/activescott/lessmsi/wiki>
 * Home page: <https://lessmsi.activescott.com>
+
+<!-- latest-release:start -->
+## Latest release: LessMsiEx 2.13.3
+
+Released 2026-12-16. [Release notes](https://gitlab.com/ibay770/lessmsi/-/releases/v2.13.3)
+
+Downloads:
+- [LessMsiEx-2.13.3-setup.exe](https://gitlab.com/api/v4/projects/90404487/packages/generic/lessmsi/2.13.3/LessMsiEx-2.13.3-setup.exe)
+- [LessMsiEx-2.13.3-portable.zip](https://gitlab.com/api/v4/projects/90404487/packages/generic/lessmsi/2.13.3/LessMsiEx-2.13.3-portable.zip)
+
+<!-- latest-release:end -->
