@@ -1,0 +1,240 @@
+{
+  "upstream_repo": "activescott/lessmsi",
+  "fork_repo": "testednation/lessmsi",
+  "current_version": "3.0.0",
+  "tracked_issues": {
+    "332": {
+      "status": "monitored",
+      "category": "upstream_meta",
+      "resolution": "Watch window for Directory parent cycle false refusals; cycle detection uses visited-ancestor set so valid DAGs/trees are never refused."
+    },
+    "330": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Native Win32 GUI explicitly displays an error dialog and status bar message when an MSI has a Directory parent cycle.",
+      "files": ["src/gui/main_gui.cpp", "src/core/msi_extractor.cpp"]
+    },
+    "329": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Replaced Windows .NET/icacls host setup with standard CMake + GitHub Actions CI."
+    },
+    "328": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Replaced xcopy-based .csproj build with cross-platform CMake/Ninja build."
+    },
+    "321": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "MsiExtractor::resolve_directory_path tracks visited ancestors and aborts with a clear error instead of hanging/OOM.",
+      "files": ["src/core/msi_extractor.cpp", "tests/test_main.cpp"]
+    },
+    "316": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Proper MSI _StringPool codepage -> UTF-8 -> Win32 UTF-16 W-API filename conversion handles accented/non-ASCII filenames (e.g. Image-Eye French language file).",
+      "files": ["src/core/utf_util.cpp", "src/core/msi_db.cpp", "tests/test_main.cpp"]
+    },
+    "315": {
+      "status": "superseded",
+      "version": "3.0.0",
+      "resolution": "Rewritten in pure native C/C++ with zero .NET dependency."
+    },
+    "314": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Skips 0-folder stub CABs and falls back to extracting Binary table streams into _Binary/ (handles Firefox/Thunderbird stub MSIs).",
+      "files": ["src/core/msi_extractor.cpp", "src/core/cab_reader.cpp"]
+    },
+    "311": {
+      "status": "upstream_meta",
+      "resolution": "Upstream Renovate dependency dashboard; native C/C++ edition has zero third-party runtime dependencies."
+    },
+    "303": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Embedded CABs are decompressed directly in memory with zero temp CAB files on disk, eliminating temp cleanup/missing file errors.",
+      "files": ["src/core/msi_extractor.cpp"]
+    },
+    "301": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Bounds-safe short|long MSI filename parsing in MsiExtractor::split_msi_filename prevents string slicing exceptions.",
+      "files": ["src/core/msi_extractor.cpp", "tests/test_main.cpp"]
+    },
+    "300": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Stub/wrapper MSIs (Thunderbird/Firefox) extract payload streams from the Binary table into _Binary/ and display clearly in GUI.",
+      "files": ["src/core/msi_extractor.cpp", "src/gui/main_gui.cpp"]
+    },
+    "242": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Full dark mode in native Win32 GUI (Edit > Dark Mode, Ctrl+D, DWM dark titlebar, persistent setting).",
+      "files": ["src/gui/main_gui.cpp"]
+    },
+    "236": {
+      "status": "superseded",
+      "version": "3.0.0",
+      "resolution": "Native C/C++ rewrite eliminates .NET runtime dependencies entirely."
+    },
+    "225": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Statically linked single portable executables (lessmsi.exe & lessmsi-gui.exe) with zero external DLL dependencies.",
+      "files": ["CMakeLists.txt"]
+    },
+    "216": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Full Merge Module (.msm) extraction via MergeModule.CABinet / _Streams fallback and ModuleSignature version reading.",
+      "files": ["src/core/msi_extractor.cpp", "src/core/msi_db.cpp", "tests/test_main.cpp"]
+    },
+    "214": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Native Explorer shortcut helper supports per-user HKCU\\Software\\Classes (no admin required), SystemFileAssociations\\.msi for Windows 11, and immediate SHChangeNotify refresh.",
+      "files": ["src/explorer_helper/main.cpp", "src/gui/main_gui.cpp"]
+    },
+    "209": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Accurate matched file count across CABs plus clamped ProgressBar bounds prevent out-of-range crashes.",
+      "files": ["src/core/msi_extractor.cpp", "src/gui/main_gui.cpp", "tests/test_main.cpp"]
+    },
+    "195": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Supports loose/uncompressed files alongside the MSI (when Media.Cabinet is empty) plus case-insensitive CAB key fallback.",
+      "files": ["src/core/msi_extractor.cpp"]
+    },
+    "194": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Handles loose/uncompressed MSI files, Binary table fallback, and case-insensitive CAB key matching with clear diagnostics.",
+      "files": ["src/core/msi_extractor.cpp"]
+    },
+    "187": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Multi-volume CAB chaining (by filename + set_id/cab_index fallback) and proper multi-CAB extraction verified on AppleMobileDeviceSupport64.msi and VBRuntime.msi.",
+      "files": ["src/core/cab_reader.cpp", "src/core/msi_extractor.cpp", "tests/test_main.cpp"]
+    },
+    "186": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "CLI [file_names] filter supports glob wildcards (*, ?) automatically plus --regex and inline re:<pattern> regular expressions.",
+      "files": ["src/core/msi_extractor.cpp", "src/cli/main.cpp", "tests/test_main.cpp"]
+    },
+    "175": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Added --ignore-missing-cabs CLI option and GUI preference to extract remaining CABs when an external CAB is absent.",
+      "files": ["src/core/msi_extractor.cpp", "src/cli/main.cpp", "src/gui/main_gui.cpp", "tests/test_main.cpp"]
+    },
+    "164": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Clear diagnostic naming the missing external CAB path plus --ignore-missing-cabs option.",
+      "files": ["src/core/msi_extractor.cpp"]
+    },
+    "139": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "All components (CFBF, MSI DB, MSZIP/LZX CAB decompressor, CLI, GUI) are compiled cleanly from C/C++ source with zero prebuilt binary DLLs.",
+      "files": ["CMakeLists.txt", "src/core/"]
+    },
+    "138": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Binary table fallback extracts embedded payloads from wrapper MSIs such as Microsoft Edge business packages.",
+      "files": ["src/core/msi_extractor.cpp"]
+    },
+    "137": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Portable mode stores lessmsi.ini beside lessmsi-gui.exe (auto-detected or toggled via Preferences / --portable) without touching AppData.",
+      "files": ["src/gui/main_gui.cpp"]
+    },
+    "134": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Added live Search/Filter bars in both Extract Files and Table Viewer tabs in the native GUI.",
+      "files": ["src/gui/main_gui.cpp"]
+    },
+    "132": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Pure CMake-built native MS-CAB decompressor (NONE, MSZIP, LZX) replaces external libmspack DLL.",
+      "files": ["CMakeLists.txt", "src/core/cab_reader.cpp"]
+    },
+    "130": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "CLI [file_names] accepts full or suffix relative paths (e.g. en-US/foo.dll or SourceDir/PFiles/.../foo.dll) in addition to bare filenames.",
+      "files": ["src/core/msi_extractor.cpp", "tests/test_main.cpp"]
+    },
+    "122": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "External CABs are opened directly read-only in place without copying onto outputDir, eliminating self-copy errors (verified on vcredist.msi).",
+      "files": ["src/core/msi_extractor.cpp", "tests/test_main.cpp"]
+    },
+    "119": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Total file count is computed from matched entries across all CAB volumes prior to extraction.",
+      "files": ["src/core/msi_extractor.cpp"]
+    },
+    "116": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Added -c/--continue-on-error CLI flag and interactive Continue / Ignore All / Abort error dialog + summary in GUI.",
+      "files": ["src/core/msi_extractor.cpp", "src/cli/main.cpp", "src/gui/main_gui.cpp", "tests/test_main.cpp"]
+    },
+    "106": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Wrapper/stub MSIs with empty File tables fall back to Binary table extraction (_Binary/).",
+      "files": ["src/core/msi_extractor.cpp"]
+    },
+    "94": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Added 'Auto-extract directly to source directory' option in GUI Preferences.",
+      "files": ["src/gui/main_gui.cpp"]
+    },
+    "89": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Win32 filesystem layer converts UNC network paths (\\\\server\\share) to \\\\?\\UNC\\server\\share and uses extended-length Win32 W-APIs.",
+      "files": ["src/core/utf_util.cpp"]
+    },
+    "83": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Pure native C/C++ Win32 binaries with zero .NET or msi.dll dependency run natively on Wine and Linux.",
+      "files": ["CMakeLists.txt", "src/core/"]
+    },
+    "75": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Pure C++ CFBF/MSI/CAB engine avoids Wine msi.dll bugs completely.",
+      "files": ["src/core/cfbf.cpp", "src/core/msi_db.cpp", "src/core/cab_reader.cpp"]
+    },
+    "69": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Core engine is exposed as a standalone reusable C++17 static library (liblessmsi_core) with clean public headers in include/lessmsi/.",
+      "files": ["include/lessmsi/", "CMakeLists.txt"]
+    },
+    "68": {
+      "status": "fixed",
+      "version": "3.0.0",
+      "resolution": "Portable ZIP distribution + portable lessmsi.ini mode.",
+      "files": ["src/gui/main_gui.cpp"]
+    }
+  }
+}

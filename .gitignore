@@ -33,3 +33,10 @@ src/.temp/
 .vs/
 # Release staging output (regenerate with stage-and-package.ps1)
 /dist/staging/
+/build/
+/build-*/
+/dist/*.zip
+/dist/*.tar.gz
+/dist/*.exe
+/dist/SHA256SUMS.txt
+

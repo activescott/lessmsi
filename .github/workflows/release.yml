@@ -1,0 +1,117 @@
+name: Release Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v3.0.0)'
+        required: true
+        default: 'v3.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build
+      - name: Build & Test Linux
+        run: |
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux -j
+          ctest --test-dir build-linux --output-on-failure
+          strip build-linux/lessmsi
+      - name: Package Linux tarball
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          if [ -n "${{ inputs.tag }}" ]; then VER="${{ inputs.tag }}"; VER="${VER#v}"; fi
+          mkdir -p artifacts stage-linux
+          cp build-linux/lessmsi LICENSE README.md stage-linux/
+          tar -czf "artifacts/lessmsi-${VER}-linux-x86_64.tar.gz" -C stage-linux .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: artifacts/*
+
+  build-windows:
+    name: Build Windows x64, x86 & Installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build MSVC x64 & Test
+        run: |
+          cmake -S . -B build-x64 -A x64
+          cmake --build build-x64 --config Release --parallel
+          ctest --test-dir build-x64 -C Release --output-on-failure
+      - name: Build MSVC x86 & Test
+        run: |
+          cmake -S . -B build-x86 -A Win32
+          cmake --build build-x86 --config Release --parallel
+          ctest --test-dir build-x86 -C Release --output-on-failure
+      - name: Package Portable ZIPs & Inno Setup Installer
+        shell: pwsh
+        run: |
+          $tag = if ("${{ inputs.tag }}" -ne "") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $ver = $tag.TrimStart('v')
+          New-Item -ItemType Directory -Force -Path artifacts, dist/staging, stage-x64, stage-x86 | Out-Null
+
+          Copy-Item build-x64/Release/lessmsi.exe, build-x64/Release/lessmsi-gui.exe, build-x64/Release/AddWindowsExplorerShortcut.exe, LICENSE, README.md stage-x64/
+          Copy-Item build-x86/Release/lessmsi.exe, build-x86/Release/lessmsi-gui.exe, build-x86/Release/AddWindowsExplorerShortcut.exe, LICENSE, README.md stage-x86/
+
+          Compress-Archive -Path stage-x64/* -DestinationPath "artifacts/lessmsi-$ver-win64-portable.zip" -Force
+          Compress-Archive -Path stage-x86/* -DestinationPath "artifacts/lessmsi-$ver-win32-portable.zip" -Force
+
+          Copy-Item stage-x64/* dist/staging/
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc -and (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if ($iscc) {
+            & $iscc "/DAppVersion=$ver" installer/lessmsi.iss
+            Copy-Item "dist/lessmsi-$ver-setup.exe" artifacts/
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: artifacts/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum * | tee SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
+          VER="${TAG#v}"
+          NOTES="LessMSI ${VER} — Native C/C++ Edition (zero external runtime dependencies, standalone Linux CLI, Windows x64/x86 CLI + Win32 Dark Mode GUI + Inno Setup Installer).
+
+          ### SHA-256 Checksums
+          \`\`\`
+          $(cat release-assets/SHA256SUMS.txt)
+          \`\`\`"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "LessMSI ${VER}" --notes "$NOTES"
+          else
+            gh release create "$TAG" release-assets/* --title "LessMSI ${VER}" --notes "$NOTES"
+          fi

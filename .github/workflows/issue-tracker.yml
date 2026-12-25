@@ -1,0 +1,45 @@
+name: Issue Tracker & Upstream Sync
+
+on:
+  schedule:
+    # Run daily at 08:00 UTC to keep track of upstream & fork issues
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+    inputs:
+      sync_fork_issues:
+        description: 'Open deduplicated tracking issues on this repo for new untracked upstream bugs'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  track-issues:
+    name: Sync Upstream & Fork Issues Dashboard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run issue tracker script
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FLAGS=""
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] || [ "${{ inputs.sync_fork_issues }}" = "true" ]; then
+            FLAGS="--sync-fork-issues"
+          fi
+          python3 scripts/track_issues.py $FLAGS
+
+      - name: Commit updated ISSUES.md dashboard if changed
+        run: |
+          if [ -n "$(git status --porcelain ISSUES.md docs/issues-status.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add ISSUES.md docs/issues-status.json
+            git commit -m "chore(issues): update automated issue tracking dashboard [skip ci]"
+            git push
+          else
+            echo "No issue dashboard changes to commit."
+          fi

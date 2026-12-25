@@ -1,0 +1,411 @@
+#include <lessmsi/cab_reader.hpp>
+#include <lessmsi/cfbf.hpp>
+#include <lessmsi/msi_db.hpp>
+#include <lessmsi/msi_extractor.hpp>
+#include <lessmsi/utf_util.hpp>
+#include <lessmsi/version.hpp>
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+int g_passed = 0;
+int g_failed = 0;
+
+void check(bool cond, const std::string& label, const std::string& detail = "") {
+    if (cond) {
+        ++g_passed;
+        std::cout << "[PASS] " << label << "\n";
+    } else {
+        ++g_failed;
+        std::cerr << "[FAIL] " << label;
+        if (!detail.empty()) std::cerr << " — " << detail;
+        std::cerr << "\n";
+    }
+}
+
+std::string normalize_rel(const std::string& p) {
+    std::string out = p;
+    for (char& c : out) {
+        if (c == '\\') c = '/';
+    }
+    while (!out.empty() && out.front() == '/') out.erase(out.begin());
+    return out;
+}
+
+// Parse LessMSI ExpectedOutput CSV: Path,Size,CreationTime,LastWriteTime,Attributes
+std::map<std::string, uint64_t> parse_expected_csv(const fs::path& csv_path) {
+    std::map<std::string, uint64_t> entries;
+    std::ifstream f(csv_path);
+    std::string line;
+    bool first = true;
+    while (std::getline(f, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (first) { first = false; continue; }
+        if (line.empty()) continue;
+
+        // Handle quoted path if comma exists inside path
+        std::string path_col;
+        size_t pos = 0;
+        if (line[0] == '"') {
+            size_t endq = line.find('"', 1);
+            if (endq == std::string::npos) continue;
+            path_col = line.substr(1, endq - 1);
+            pos = line.find(',', endq);
+            if (pos == std::string::npos) continue;
+            ++pos;
+        } else {
+            size_t comma = line.find(',');
+            if (comma == std::string::npos) continue;
+            path_col = line.substr(0, comma);
+            pos = comma + 1;
+        }
+        size_t comma2 = line.find(',', pos);
+        std::string size_str = (comma2 == std::string::npos) ? line.substr(pos) : line.substr(pos, comma2 - pos);
+        uint64_t sz = 0;
+        try { sz = std::stoull(size_str); } catch (...) {}
+        entries[normalize_rel(path_col)] = sz;
+    }
+    return entries;
+}
+
+std::map<std::string, uint64_t> collect_actual_files(const fs::path& root) {
+    std::map<std::string, uint64_t> actual;
+    if (!fs::exists(root)) return actual;
+    for (const auto& entry : fs::recursive_directory_iterator(root)) {
+        if (!entry.is_regular_file()) continue;
+        auto rel = fs::relative(entry.path(), root);
+        actual[normalize_rel(lessmsi::utf8_from_fs_path(rel))] = fs::file_size(entry.path());
+    }
+    return actual;
+}
+
+bool compare_maps(const std::map<std::string, uint64_t>& expected,
+                  const std::map<std::string, uint64_t>& actual,
+                  std::string& diff_out) {
+    if (expected == actual) return true;
+    std::ostringstream oss;
+    oss << "expected " << expected.size() << " files, got " << actual.size() << " files.";
+    int shown = 0;
+    for (const auto& kv : expected) {
+        auto it = actual.find(kv.first);
+        if (it == actual.end()) {
+            if (shown++ < 5) oss << "\n    missing: " << kv.first << " (" << kv.second << " bytes)";
+        } else if (it->second != kv.second) {
+            if (shown++ < 5) oss << "\n    size mismatch: " << kv.first << " expected=" << kv.second << " actual=" << it->second;
+        }
+    }
+    for (const auto& kv : actual) {
+        if (expected.find(kv.first) == expected.end()) {
+            if (shown++ < 5) oss << "\n    unexpected: " << kv.first << " (" << kv.second << " bytes)";
+        }
+    }
+    diff_out = oss.str();
+    return false;
+}
+
+void test_fixture_extract(const fs::path& fixtures, const fs::path& work_root,
+                          const std::string& msi_rel, const std::string& csv_rel,
+                          const lessmsi::ExtractionOptions& opts = {}) {
+    fs::path msi_path = fixtures / "MsiInput" / msi_rel;
+    fs::path csv_path = fixtures / "ExpectedOutput" / csv_rel;
+    fs::path out_dir = work_root / ("out_" + csv_rel);
+    std::error_code ec;
+    fs::remove_all(out_dir, ec);
+
+    auto res = lessmsi::MsiExtractor::extract_file(
+        lessmsi::utf8_from_fs_path(msi_path),
+        lessmsi::utf8_from_fs_path(out_dir),
+        opts);
+    if (!res.success) {
+        check(false, "Extract " + msi_rel + " (" + csv_rel + ")", res.fatal_error);
+        return;
+    }
+    auto expected = parse_expected_csv(csv_path);
+    auto actual = collect_actual_files(out_dir);
+    std::string diff;
+    check(compare_maps(expected, actual, diff), "Extract " + msi_rel + " == " + csv_rel, diff);
+}
+
+void test_unit_issue_fixes(const fs::path& fixtures, const fs::path& work_root) {
+    // 1. #321 / #330: Directory parent cycle detection
+    {
+        std::vector<lessmsi::MsiDirectoryEntry> dirs(2);
+        dirs[0].id = "DirA"; dirs[0].target_name = "A"; dirs[0].parent_index = 1;
+        dirs[1].id = "DirB"; dirs[1].target_name = "B"; dirs[1].parent_index = 0;
+        std::string rel, err;
+        bool ok = lessmsi::MsiExtractor::resolve_directory_path(dirs, 0, rel, err);
+        check(!ok && err.find("its own ancestor") != std::string::npos,
+              "Issue #321/#330: Directory parent cycle detected", err);
+    }
+
+    // 2. #318 / #323: Path traversal & control-char escaping
+    {
+        std::string err;
+        check(!lessmsi::MsiExtractor::validate_path_component("..", err),
+              "Issue #318: Refuse '..' path segment");
+        check(!lessmsi::MsiExtractor::validate_path_component("C:evil.dll", err),
+              "Issue #318: Refuse drive-letter path segment");
+        check(!lessmsi::MsiExtractor::validate_path_component("bad\x07name.dll", err) &&
+              err.find("\\x07") != std::string::npos,
+              "Issue #323: Escape control characters in refused name", err);
+    }
+
+    // 3. #301: Bounds-safe MSI filename splitting
+    {
+        std::string sh, lg;
+        lessmsi::MsiExtractor::split_msi_filename("SHORT~1.DLL|LongFileName.dll", sh, lg);
+        check(sh == "SHORT~1.DLL" && lg == "LongFileName.dll", "Issue #301: split normal short|long");
+        lessmsi::MsiExtractor::split_msi_filename("TRAILING|", sh, lg);
+        check(sh == "TRAILING" && lg == "TRAILING", "Issue #301: split trailing pipe safely");
+        lessmsi::MsiExtractor::split_msi_filename("", sh, lg);
+        check(sh.empty() && lg.empty(), "Issue #301: split empty filename safely");
+    }
+
+    // 4. #316: Codepage 1252 accented filename decoding (e.g. Image-Eye French language file)
+    {
+        const uint8_t raw[] = {'F', 'r', 'a', 'n', 0xE7, 'a', 'i', 's', '.', 'l', 'a', 'n', 'g'};
+        std::string utf8 = lessmsi::codepage_to_utf8(raw, sizeof(raw), 1252);
+        check(utf8 == "Fran\xC3\xA7" "ais.lang", "Issue #316: CP1252 French accented filename -> UTF-8", utf8);
+    }
+
+    // 5. #186 & #130: Wildcard, relative path, and regex filtering
+    {
+        lessmsi::MsiFileEntry fe;
+        fe.file_key = "key1";
+        fe.short_name = "FOO~1.DLL";
+        fe.long_name = "MyLibrary.dll";
+        fe.relative_dir = "SourceDir/PFiles/en-US";
+        check(lessmsi::MsiExtractor::matches_filter(fe, "*.dll", false),
+              "Issue #186: Wildcard *.dll filter matches");
+        check(lessmsi::MsiExtractor::matches_filter(fe, "en-US/MyLibrary.dll", false),
+              "Issue #130: Relative path filter matches");
+        check(!lessmsi::MsiExtractor::matches_filter(fe, "fr-FR/MyLibrary.dll", false),
+              "Issue #130: Non-matching relative path rejected");
+        check(lessmsi::MsiExtractor::matches_filter(fe, "MyLib.*\\.dll$", true),
+              "Issue #186: Regex filter matches");
+        check(lessmsi::MsiExtractor::matches_filter(fe, "re:en-US/My.*\\.dll", false),
+              "Issue #186: Inline re: regex filter matches");
+    }
+
+    // 6. #175: --ignore-missing-cabs allows extraction to finish with warning instead of fatal error
+    {
+        fs::path isolated_dir = work_root / "missing_cab_test";
+        std::error_code ec;
+        fs::remove_all(isolated_dir, ec);
+        fs::create_directories(isolated_dir);
+        fs::path msi_copy = isolated_dir / "msi_with_external_cab.msi";
+        fs::copy_file(fixtures / "MsiInput" / "msi_with_external_cab.msi", msi_copy, fs::copy_options::overwrite_existing);
+
+        auto fail_res = lessmsi::MsiExtractor::extract_file(
+            lessmsi::utf8_from_fs_path(msi_copy),
+            lessmsi::utf8_from_fs_path(isolated_dir / "out_fail"));
+        check(!fail_res.success && fail_res.fatal_error.find("External cabinet") != std::string::npos,
+              "Issue #164: Missing external CAB reports clear error by default");
+
+        lessmsi::ExtractionOptions ign_opts;
+        ign_opts.ignore_missing_cabs = true;
+        auto ok_res = lessmsi::MsiExtractor::extract_file(
+            lessmsi::utf8_from_fs_path(msi_copy),
+            lessmsi::utf8_from_fs_path(isolated_dir / "out_ign"),
+            ign_opts);
+        check(ok_res.success && !ok_res.warnings.empty(),
+              "Issue #175: --ignore-missing-cabs succeeds with warning");
+    }
+
+    // 7. #122 / #169: External CAB extraction when output dir == MSI source dir (vcredist.msi)
+    {
+        fs::path same_dir = work_root / "same_dir_vcredist";
+        std::error_code ec;
+        fs::remove_all(same_dir, ec);
+        fs::create_directories(same_dir);
+        fs::copy_file(fixtures / "MsiInput" / "vcredist.msi", same_dir / "vcredist.msi");
+        fs::copy_file(fixtures / "MsiInput" / "vcredis1.cab", same_dir / "vcredis1.cab");
+
+        auto res = lessmsi::MsiExtractor::extract_file(
+            lessmsi::utf8_from_fs_path(same_dir / "vcredist.msi"),
+            lessmsi::utf8_from_fs_path(same_dir));
+        check(res.success && res.files_extracted > 0,
+              "Issue #122/#169: External CAB in same dir as output extracts cleanly", res.fatal_error);
+        // Remove copied source msi/cab before checking against expected CSV
+        fs::remove(same_dir / "vcredist.msi", ec);
+        fs::remove(same_dir / "vcredis1.cab", ec);
+        auto expected = parse_expected_csv(fixtures / "ExpectedOutput" / "vcredist.msi.expected.csv");
+        auto actual = collect_actual_files(same_dir);
+        std::string diff;
+        check(compare_maps(expected, actual, diff), "Issue #122/#169: vcredist.msi exact match", diff);
+    }
+
+    // 8. #209 / #119: Progress callback invariant (files_extracted <= total_files)
+    {
+        bool progress_ok = true;
+        int cb_calls = 0;
+        lessmsi::ExtractionOptions popts;
+        popts.progress_cb = [&](const lessmsi::ExtractionProgressInfo& p) {
+            ++cb_calls;
+            if (p.files_extracted > p.total_files) progress_ok = false;
+        };
+        auto res = lessmsi::MsiExtractor::extract_file(
+            lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "AppleMobileDeviceSupport64.msi"),
+            lessmsi::utf8_from_fs_path(work_root / "progress_check"),
+            popts);
+        check(res.success && progress_ok && cb_calls > 10,
+              "Issue #209/#119: ProgressBar count stays clamped across multi-CAB extraction");
+    }
+
+    // 9. #216: Merge module version via ModuleSignature + NUnit ProductVersion + Property CSV
+    {
+        lessmsi::MsiDatabase msm_db;
+        std::string err;
+        bool open_ok = msm_db.open(lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "Microsoft_VC143_CRT_x64.msm"), err);
+        std::string msm_ver;
+        check(open_ok && !msm_db.table_exists("Media") && msm_db.get_version(msm_ver) && !msm_ver.empty(),
+              "Issue #216: Merge module version from ModuleSignature (" + msm_ver + ")", err);
+
+        lessmsi::MsiDatabase nunit_db;
+        bool nunit_ok = nunit_db.open(lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "NUnit-2.5.2.9222.msi"), err);
+        std::string nunit_ver;
+        check(nunit_ok && nunit_db.get_version(nunit_ver) && nunit_ver == "2.5.2.9222",
+              "MSI ProductVersion == 2.5.2.9222", nunit_ver);
+
+        lessmsi::MsiTable prop_tbl;
+        bool prop_ok = nunit_db.read_table("Property", prop_tbl, err);
+        std::string csv = prop_tbl.to_csv();
+        check(prop_ok && csv.find("ProductName,NUnit 2.5.2") != std::string::npos &&
+              csv.find("Manufacturer,nunit.org") != std::string::npos,
+              "MSI Table CSV listing (Property)");
+    }
+
+    // 10. .MSP patch fixtures (msxml5.msp, WPF2_32.msp, SQL2008_AS.msp)
+    {
+        struct MspCase { const char* file; std::vector<const char*> tables; };
+        std::vector<MspCase> cases = {
+            {"msxml5.msp", {"MsiPatchMetadata", "MsiPatchSequence"}},
+            {"WPF2_32.msp", {"MsiPatchMetadata", "MsiPatchSequence"}},
+            {"SQL2008_AS.msp", {"MsiPatchSequence"}}
+        };
+        for (const auto& c : cases) {
+            lessmsi::MsiDatabase db;
+            std::string err;
+            bool ok = db.open(lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / c.file), err);
+            for (const char* t : c.tables) {
+                ok = ok && db.table_exists(t);
+            }
+            auto res = lessmsi::MsiExtractor::extract(db, lessmsi::utf8_from_fs_path(work_root / (std::string("msp_") + c.file)));
+            check(ok && res.success && res.files_extracted > 0,
+                  std::string("MSP patch inspection & CAB extraction: ") + c.file +
+                  " (" + std::to_string(res.files_extracted) + " files)", err + " " + res.fatal_error);
+        }
+    }
+
+    // 11. Multi-volume spanning CAB + continue-on-error (#116): VBRuntime.msi (disk1.cab + disk2.cab)
+    // MSVBVM60.DLL (1,388,544 bytes) spans Disk1.CAB -> Disk2.CAB; OLEPRO32.DLL is in a truncated tail of Disk2.CAB.
+    {
+        fs::path vbr_dir = work_root / "vbruntime";
+        lessmsi::ExtractionOptions opts;
+        opts.continue_on_error = true;
+        auto res = lessmsi::MsiExtractor::extract_file(
+            lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "VBRuntime.msi"),
+            lessmsi::utf8_from_fs_path(vbr_dir), opts);
+        fs::path msvb = vbr_dir / "SourceDir" / "MSVBVM60.DLL";
+        bool msvb_ok = fs::exists(msvb) && fs::file_size(msvb) == 1388544;
+        check(res.success && res.files_extracted >= 9 && msvb_ok,
+              "Multi-volume spanning CAB + #116 continue-on-error (VBRuntime.msi: " +
+              std::to_string(res.files_extracted) + " files, MSVBVM60.DLL=1388544 bytes)", res.fatal_error);
+    }
+}
+
+} // namespace
+
+int main() {
+    std::cout << "=== LessMSI " LESSMSI_VERSION_STRING " Native C/C++ Test Suite ===\n";
+    fs::path fixtures(LESSMSI_TEST_FILES_DIR);
+    fs::path work_root = fs::temp_directory_path() / "lessmsi_native_tests";
+    std::error_code ec;
+    fs::remove_all(work_root, ec);
+    fs::create_directories(work_root);
+
+    // Core fixture-backed extraction tests matching exact upstream ExpectedOutput CSVs!
+    test_fixture_extract(fixtures, work_root, "NUnit-2.5.2.9222.msi", "NUnit-2.5.2.9222.msi.expected.csv");
+    test_fixture_extract(fixtures, work_root, "python-2.7.3.msi", "python-2.7.3.msi.expected.csv");
+    test_fixture_extract(fixtures, work_root, "Microsoft_VC143_CRT_x64.msm", "Microsoft_VC143_CRT_x64.msm.expected.csv");
+    test_fixture_extract(fixtures, work_root, "msi_with_external_cab.msi", "msi_with_external_cab.msi.expected.csv");
+    test_fixture_extract(fixtures, work_root, "putty-0.68-installer.msi", "putty-0.68-installer.msi.expected.csv");
+    test_fixture_extract(fixtures, work_root, "X86 Debuggers And Tools-x86_en-us.msi", "X86 Debuggers And Tools-x86_en-us.msi.expected.csv");
+    test_fixture_extract(fixtures, work_root, "IviNetSharedComponents32_Fx20_1.3.0.msi", "IviNetSharedComponents32_Fx20_1.3.0.msi.expected.csv");
+    test_fixture_extract(fixtures, work_root, "Path With Spaces/spaces example.msi", "Path With Spaces/spaces example.msi.expected.csv");
+
+    // Selective extraction test (using #130 relative path disambiguation for NUnitTests.config)
+    {
+        lessmsi::ExtractionOptions opts;
+        opts.file_filters = {"SampleSuiteExtensionTests.cs", "testOutputOptions.jpg", "net-2.0/NUnitTests.config"};
+        test_fixture_extract(fixtures, work_root, "ExtractOnlySomeFiles.msi", "ExtractOnlySomeFiles.msi.expected.csv", opts);
+    }
+
+    // Overwrite mode (xo) on AppleMobileDeviceSupport64.msi (#187)
+    {
+        lessmsi::ExtractionOptions opts;
+        opts.mode = lessmsi::ExtractionMode::Overwrite;
+        test_fixture_extract(fixtures, work_root, "AppleMobileDeviceSupport64.msi", "OverwriteExtract1Arg.expected.csv", opts);
+    }
+
+    // Flat overwrite (xfo) & flat rename (xfr) on NUnit:
+    // Verify exact file count and exact filename set (duplicate basename overwrite/suffix order depends on traversal order)
+    {
+        lessmsi::ExtractionOptions opts;
+        opts.mode = lessmsi::ExtractionMode::OverwriteFlat;
+        fs::path out_dir = work_root / "out_xfo";
+        fs::remove_all(out_dir, ec);
+        auto res = lessmsi::MsiExtractor::extract_file(
+            lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "NUnit-2.5.2.9222.msi"),
+            lessmsi::utf8_from_fs_path(out_dir), opts);
+        auto exp = parse_expected_csv(fixtures / "ExpectedOutput" / "FlatOverwriteExtract1Arg.expected.csv");
+        auto act = collect_actual_files(out_dir);
+        bool keys_match = (exp.size() == act.size());
+        for (const auto& kv : exp) {
+            if (act.find(kv.first) == act.end()) keys_match = false;
+        }
+        check(res.success && keys_match,
+              "Extract NUnit-2.5.2.9222.msi (xfo flat overwrite: " + std::to_string(act.size()) + " unique files)");
+    }
+    {
+        lessmsi::ExtractionOptions opts;
+        opts.mode = lessmsi::ExtractionMode::RenameFlat;
+        fs::path out_dir = work_root / "out_xfr";
+        fs::remove_all(out_dir, ec);
+        auto res = lessmsi::MsiExtractor::extract_file(
+            lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "NUnit-2.5.2.9222.msi"),
+            lessmsi::utf8_from_fs_path(out_dir), opts);
+        auto exp = parse_expected_csv(fixtures / "ExpectedOutput" / "FlatRenameExtract1Arg.expected.csv");
+        auto act = collect_actual_files(out_dir);
+        std::vector<uint64_t> exp_sizes, act_sizes;
+        bool keys_match = (exp.size() == act.size());
+        for (const auto& kv : exp) {
+            exp_sizes.push_back(kv.second);
+            if (act.find(kv.first) == act.end()) keys_match = false;
+        }
+        for (const auto& kv : act) act_sizes.push_back(kv.second);
+        std::sort(exp_sizes.begin(), exp_sizes.end());
+        std::sort(act_sizes.begin(), act_sizes.end());
+        check(res.success && keys_match && exp_sizes == act_sizes,
+              "Extract NUnit-2.5.2.9222.msi (xfr flat rename: " + std::to_string(act.size()) + " files, exact size multiset)");
+    }
+
+    // Unit & regression tests for upstream GitHub issues
+    test_unit_issue_fixes(fixtures, work_root);
+
+    fs::remove_all(work_root, ec);
+
+    std::cout << "\nSummary: " << g_passed << " passed, " << g_failed << " failed.\n";
+    return (g_failed == 0) ? 0 : 1;
+}
