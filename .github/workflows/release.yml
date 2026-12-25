@@ -44,7 +44,7 @@ jobs:
 
   build-macos:
     name: Build macOS Universal (arm64 + x86_64)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Build & Test macOS Universal
@@ -120,6 +120,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [build-linux, build-macos, build-windows]
+    if: ${{ always() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
