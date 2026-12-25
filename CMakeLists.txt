@@ -45,6 +45,9 @@ target_link_libraries(lessmsi PRIVATE lessmsi_core)
 if(WIN32)
     target_link_libraries(lessmsi PRIVATE shell32)
 endif()
+if(MSVC)
+    target_link_options(lessmsi PRIVATE /MANIFEST:NO)
+endif()
 
 # Native Win32 GUI + Explorer Shortcut Helper (Windows targets only)
 if(WIN32 AND LESSMSI_BUILD_GUI)
@@ -67,6 +70,8 @@ if(WIN32 AND LESSMSI_BUILD_GUI)
     )
     if(MINGW)
         target_link_options(lessmsi-gui PRIVATE -municode)
+    elseif(MSVC)
+        target_link_options(lessmsi-gui PRIVATE /MANIFEST:NO)
     endif()
 
     add_executable(AddWindowsExplorerShortcut
