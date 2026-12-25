@@ -42,7 +42,9 @@ namespace LessMsi.Tests
             // Collecting on every progress report runs any finalizer that is due while files are still being extracted.
             Wixtracts.ExtractFiles(GetMsiTestFile(MsiFileName), outputDir, new List<string>(ExpectedSizes.Keys).ToArray(), result =>
             {
+#pragma warning disable S1215 // forcing a collection is what this test exercises
                 GC.Collect();
+#pragma warning restore S1215
                 GC.WaitForPendingFinalizers();
             }, ExtractionMode.Default);
 
