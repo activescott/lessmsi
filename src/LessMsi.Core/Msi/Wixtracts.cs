@@ -443,6 +443,9 @@ namespace LessMsi.Msi
 					var nextCab = FindCabAndRemoveFromList(cabInfos, msCab.NextName);
 					var msCabNext = new MSCabinet(nextCab.LocalCabFile);
 					msCab.Append(msCabNext);
+					// Closing msCab frees every cabinet in the set, so the appended cabinet must never close itself; its finalizer would free memory msCab still uses.
+					// shortcut: leaks the appended cabinet's decompressor until the process exits, drop once LibMSPackN's Append takes ownership of the appended cabinet.
+					GC.SuppressFinalize(msCabNext);
 					decompressors.Add(msCab);
 				}
 				else if ((msCab.Flags & MSCabinetFlags.MSCAB_HDR_PREVCAB) != 0)
@@ -452,6 +455,9 @@ namespace LessMsi.Msi
 					var prevCabInfo = FindCabAndRemoveFromList(cabInfos, msCab.PrevName);
 					var msCabPrev = new MSCabinet(prevCabInfo.LocalCabFile);
 					msCabPrev.Append(msCab);
+					// Closing msCabPrev frees every cabinet in the set, so the appended cabinet must never close itself; its finalizer would free memory msCabPrev still uses.
+					// shortcut: leaks the appended cabinet's decompressor until the process exits, drop once LibMSPackN's Append takes ownership of the appended cabinet.
+					GC.SuppressFinalize(msCab);
 					decompressors.Add(msCabPrev);
 				}
 				else
