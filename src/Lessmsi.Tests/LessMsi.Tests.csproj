@@ -80,6 +80,7 @@
     <Compile Include="..\CommonAssemblyInfo.cs">
       <Link>Properties\CommonAssemblyInfo.cs</Link>
     </Compile>
+    <Compile Include="CabinetSetTests.cs" />
     <Compile Include="CommandLineExtractTests.cs" />
     <Compile Include="CompareEntriesResult.cs" />
     <Compile Include="DirectoryCycleTests.cs" />
