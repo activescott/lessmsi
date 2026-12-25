@@ -1,0 +1,37 @@
+{
+    "version": "3.1.0",
+    "description": "Native C/C++ utility to view, audit, diff, extract, and edit Windows Installer (.msi/.msm/.msp) packages",
+    "homepage": "https://github.com/testednation/lessmsi",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/testednation/lessmsi/releases/download/v3.1.0/lessmsi-3.1.0-win64-portable.zip",
+            "hash": "REPLACE_WITH_WIN64_ZIP_SHA256"
+        },
+        "32bit": {
+            "url": "https://github.com/testednation/lessmsi/releases/download/v3.1.0/lessmsi-3.1.0-win32-portable.zip",
+            "hash": "REPLACE_WITH_WIN32_ZIP_SHA256"
+        }
+    },
+    "bin": "lessmsi.exe",
+    "shortcuts": [
+        [
+            "lessmsi-gui.exe",
+            "LessMSI"
+        ]
+    ],
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/testednation/lessmsi/releases/download/v$version/lessmsi-$version-win64-portable.zip"
+            },
+            "32bit": {
+                "url": "https://github.com/testednation/lessmsi/releases/download/v$version/lessmsi-$version-win32-portable.zip"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS.txt"
+        }
+    }
+}

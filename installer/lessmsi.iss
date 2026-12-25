@@ -1,9 +1,9 @@
-; Inno Setup script for LessMSI 3.0.0 (Native C/C++ Edition)
+; Inno Setup script for LessMSI 3.1.0 (Native C/C++ Edition)
 ; Zero .NET Framework requirement! Runs natively on Windows 7/8/10/11 (x64/x86/ARM64).
 ; Build:  iscc installer/lessmsi.iss
 
 #ifndef AppVersion
-  #define AppVersion   "3.0.0"
+  #define AppVersion   "3.1.0"
 #endif
 #define AppName        "LessMSI"
 #define AppPublisher   "LessMSI Project"

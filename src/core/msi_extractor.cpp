@@ -1,18 +1,57 @@
 #include <lessmsi/msi_extractor.hpp>
 #include <lessmsi/cab_reader.hpp>
+#include <lessmsi/hash_json.hpp>
 #include <lessmsi/utf_util.hpp>
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <regex>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace lessmsi {
 
 namespace {
+
+std::string trim_ascii(const std::string& s) {
+    size_t a = 0;
+    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+    size_t b = s.size();
+    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+    return s.substr(a, b - a);
+}
+
+// Standard Windows Installer directory IDs mapped like msiexec /a (#290)
+std::string msiexec_standard_folder(const std::string& dir_id, const std::string& target_name) {
+    static const std::unordered_map<std::string, std::string> kStdDirs = {
+        {"TARGETDIR", ""},
+        {"ProgramFilesFolder", "Program Files"},
+        {"ProgramFiles64Folder", "Program Files"},
+        {"CommonFilesFolder", "Program Files/Common Files"},
+        {"CommonFiles64Folder", "Program Files/Common Files"},
+        {"SystemFolder", "Windows/System32"},
+        {"System16Folder", "Windows/System"},
+        {"System64Folder", "Windows/System32"},
+        {"WindowsFolder", "Windows"},
+        {"CommonAppDataFolder", "ProgramData"},
+        {"AppDataFolder", "Users/Default/AppData/Roaming"},
+        {"LocalAppDataFolder", "Users/Default/AppData/Local"},
+        {"ProgramMenuFolder", "ProgramData/Microsoft/Windows/Start Menu/Programs"},
+        {"StartMenuFolder", "ProgramData/Microsoft/Windows/Start Menu"},
+        {"StartupFolder", "ProgramData/Microsoft/Windows/Start Menu/Programs/Startup"},
+        {"DesktopFolder", "Users/Public/Desktop"},
+        {"FontsFolder", "Windows/Fonts"},
+        {"TempFolder", "Temp"}
+    };
+    auto it = kStdDirs.find(dir_id);
+    if (it != kStdDirs.end()) return it->second;
+    if (iequals_ascii(target_name, "SourceDir")) return "";
+    return target_name;
+}
 
 bool glob_match_ci(const std::string& pattern, const std::string& text) {
     size_t p = 0, t = 0, star = std::string::npos, match = 0;
@@ -226,7 +265,8 @@ bool MsiExtractor::load_directories(const MsiDatabase& db,
 bool MsiExtractor::resolve_directory_path(const std::vector<MsiDirectoryEntry>& dirs,
                                           int dir_index,
                                           std::string& rel_path_out,
-                                          std::string& error) {
+                                          std::string& error,
+                                          bool msiexec_layout) {
     rel_path_out.clear();
     if (dir_index < 0 || static_cast<size_t>(dir_index) >= dirs.size()) {
         return true;
@@ -244,7 +284,29 @@ bool MsiExtractor::resolve_directory_path(const std::vector<MsiDirectoryEntry>& 
         }
         visited[static_cast<size_t>(cur)] = true;
         const auto& d = dirs[static_cast<size_t>(cur)];
-        if (!d.target_name.empty() && d.target_name != ".") {
+        if (msiexec_layout) {
+            std::string mapped = msiexec_standard_folder(d.id, d.target_name);
+            if (!mapped.empty() && mapped != ".") {
+                // Split multi-segment mapped paths like "Program Files/Common Files"
+                size_t p = 0;
+                std::vector<std::string> parts;
+                while (p < mapped.size()) {
+                    size_t sl = mapped.find('/', p);
+                    std::string seg = (sl == std::string::npos) ? mapped.substr(p) : mapped.substr(p, sl - p);
+                    if (!seg.empty() && seg != ".") {
+                        if (!validate_path_component(seg, error)) return false;
+                        parts.push_back(seg);
+                    }
+                    if (sl == std::string::npos) break;
+                    p = sl + 1;
+                }
+                for (auto rit = parts.rbegin(); rit != parts.rend(); ++rit) {
+                    segments.push_back(*rit);
+                }
+                // Stop walking once we hit a well-known root folder ID so we don't duplicate parents
+                if (mapped != d.target_name) break;
+            }
+        } else if (!d.target_name.empty() && d.target_name != ".") {
             if (!validate_path_component(d.target_name, error)) {
                 return false;
             }
@@ -263,7 +325,8 @@ bool MsiExtractor::resolve_directory_path(const std::vector<MsiDirectoryEntry>& 
 
 bool MsiExtractor::load_files(const MsiDatabase& db,
                               std::vector<MsiFileEntry>& files_out,
-                              std::string& error) {
+                              std::string& error,
+                              bool msiexec_layout) {
     files_out.clear();
     if (!db.table_exists("File")) {
         return true;
@@ -327,7 +390,7 @@ bool MsiExtractor::load_files(const MsiDatabase& db,
         if (cit != comp_dir.end()) {
             auto dit = dir_map.find(cit->second);
             if (dit != dir_map.end()) {
-                if (!resolve_directory_path(dirs, dit->second, fe.relative_dir, error)) {
+                if (!resolve_directory_path(dirs, dit->second, fe.relative_dir, error, msiexec_layout)) {
                     return false;
                 }
             }
@@ -425,7 +488,7 @@ ExtractionResult MsiExtractor::extract(const MsiDatabase& db,
 
     // 1. Load file table and validate directory graph (catches cycles #321/#330 immediately!)
     std::vector<MsiFileEntry> all_files;
-    if (!load_files(db, all_files, err)) {
+    if (!load_files(db, all_files, err, options.msiexec_layout)) {
         result.fatal_error = err;
         report_progress(ExtractionActivity::Complete, "", 0, 0);
         return result;
@@ -491,7 +554,7 @@ ExtractionResult MsiExtractor::extract(const MsiDatabase& db,
             int col_cab = media_tbl.column_index("Cabinet");
             if (col_cab >= 0) {
                 for (const auto& row : media_tbl.rows) {
-                    std::string cab_name = row[col_cab].as_string();
+                    std::string cab_name = trim_ascii(row[col_cab].as_string());
                     if (cab_name.empty()) {
                         has_empty_media_cab = true;
                         continue;
@@ -706,7 +769,67 @@ ExtractionResult MsiExtractor::extract(const MsiDatabase& db,
         return dest;
     };
 
-    // 5. Extract matched files from CAB archives
+    auto try_extract_nested = [&](const std::string& dest_file, const uint8_t* data, size_t size, int depth_budget) {
+        if (!options.recursive || !data || size < 64 || depth_budget <= 0) return;
+        static const uint8_t kOleSig[8] = {0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1};
+        if (std::memcmp(data, kOleSig, 8) == 0) {
+            MsiDatabase nested_db;
+            std::string nerr;
+            std::vector<uint8_t> copy(data, data + size);
+            if (nested_db.open_memory(std::move(copy), dest_file, nerr) &&
+                (nested_db.table_exists("File") || nested_db.table_exists("Binary"))) {
+                ExtractionOptions nopts = options;
+                nopts.file_filters.clear();
+                nopts.recursive = false; // prevent infinite nesting
+                nopts.progress_cb = nullptr;
+                auto nres = extract(nested_db, dest_file + "_nested", nopts);
+                result.nested_extracted += nres.files_extracted;
+            }
+        } else if (CabArchive::has_folders(data, size)) {
+            CabVolumeInput vol{dest_file, std::vector<uint8_t>(data, data + size)};
+            CabArchive ncab;
+            std::string nerr;
+            if (ncab.open_volumes({&vol}, nerr)) {
+                std::string ndir = dest_file + "_nested";
+                ncab.extract_files(
+                    [](const CabFileEntry&) { return true; },
+                    [&](const CabFileEntry& nfe, const uint8_t* ndata, size_t nsz) {
+                        std::string safe = sanitize_binary_stream_name(nfe.filename);
+                        std::string ndest = join_path_utf8(ndir, safe);
+                        std::string we;
+                        if (create_directories_long(parent_dir_utf8(ndest), we) &&
+                            write_file_long(ndest, ndata, nsz, nfe.dos_date, nfe.dos_time, nfe.attribs, we)) {
+                            result.nested_extracted++;
+                        }
+                        return true;
+                    },
+                    nerr, 1);
+            }
+        }
+    };
+
+    // 5. Extract matched files from CAB archives (streaming + optional parallel folder threads)
+    int effective_threads = options.num_threads;
+    if (effective_threads == 0) {
+        if (options.mode == ExtractionMode::RenameFlat) {
+            effective_threads = 1;
+        } else {
+            std::unordered_set<std::string> seen_dests;
+            seen_dests.reserve(selected_files.size());
+            for (const auto& f : selected_files) {
+                std::string dest_key = (options.mode == ExtractionMode::OverwriteFlat)
+                                           ? to_lower_ascii(f.long_name)
+                                           : to_lower_ascii(f.relative_dir + "/" + f.long_name);
+                if (!seen_dests.insert(dest_key).second) {
+                    // Duplicate destination paths exist (e.g. 32/64-bit components targeting same path);
+                    // keep deterministic sequential folder order unless caller explicitly asked for --threads N.
+                    effective_threads = 1;
+                    break;
+                }
+            }
+        }
+    }
+
     for (const auto& arch : archives) {
         std::string cerr;
         bool ok = arch.extract_files(
@@ -740,9 +863,10 @@ ExtractionResult MsiExtractor::extract(const MsiDatabase& db,
                     return handle_file_error(out_name, werr);
                 }
                 result.files_extracted++;
+                try_extract_nested(dest, data, size, 1);
                 return true;
             },
-            cerr);
+            cerr, effective_threads);
 
         if (!ok) {
             if (!result.fatal_error.empty()) {
@@ -757,16 +881,13 @@ ExtractionResult MsiExtractor::extract(const MsiDatabase& db,
     }
 
     // 6. Uncompressed / loose-file MSI support (#195, #194):
-    // Some MSIs (e.g., MIDI-OX / administrative installs) store loose uncompressed files next to the MSI!
     if ((has_empty_media_cab || archives.empty()) && !selected_files.empty() && !db.path().empty()) {
         std::string msi_dir = parent_dir_utf8(db.path());
         for (const auto& f : selected_files) {
             if (extracted_file_keys.count(f.file_key)) continue;
-            // Try candidate loose paths relative to MSI directory
             std::vector<std::string> candidates;
             if (!f.relative_dir.empty()) {
                 candidates.push_back(join_path_utf8(join_path_utf8(msi_dir, f.relative_dir), f.long_name));
-                // Strip leading SourceDir/ if present
                 std::string stripped = f.relative_dir;
                 if (stripped.rfind("SourceDir/", 0) == 0) {
                     stripped = stripped.substr(10);
@@ -789,6 +910,7 @@ ExtractionResult MsiExtractor::extract(const MsiDatabase& db,
                             write_file_long(dest, bytes.data(), bytes.size(), 0, 0, 0, werr)) {
                             result.files_extracted++;
                             extracted_file_keys.insert(f.file_key);
+                            try_extract_nested(dest, bytes.data(), bytes.size(), 1);
                         } else if (!handle_file_error(f.long_name, werr)) {
                             report_progress(ExtractionActivity::Complete, "", result.files_extracted, result.total_expected);
                             return result;
@@ -835,6 +957,7 @@ ExtractionResult MsiExtractor::extract(const MsiDatabase& db,
                         continue;
                     }
                     result.files_extracted++;
+                    try_extract_nested(dest, sdata.data(), sdata.size(), 1);
                 }
             }
         }
@@ -857,6 +980,264 @@ ExtractionResult MsiExtractor::extract_file(const std::string& msi_path,
         return res;
     }
     return extract(db, output_dir, options);
+}
+
+ExtractionResult MsiExtractor::extract_binary_and_icons(const MsiDatabase& db,
+                                                        const std::string& output_dir,
+                                                        bool recursive) {
+    ExtractionResult res;
+    std::string err;
+    if (!create_directories_long(output_dir, err)) {
+        res.fatal_error = err;
+        return res;
+    }
+
+    auto dump_stream_table = [&](const std::string& table_name, const std::string& subdir) {
+        if (!db.table_exists(table_name)) return;
+        MsiTable tbl;
+        std::string terr;
+        if (!db.read_table(table_name, tbl, terr)) return;
+        int col_name = tbl.column_index("Name");
+        if (col_name < 0) return;
+
+        std::string target_dir = join_path_utf8(output_dir, subdir);
+        for (const auto& row : tbl.rows) {
+            std::string sname = row[col_name].as_string();
+            if (sname.empty()) continue;
+            std::vector<uint8_t> data;
+            std::string serr;
+            if (!db.read_table_stream(table_name, sname, data, serr)) continue;
+            std::string safe = sanitize_binary_stream_name(sname);
+            std::string dest = join_path_utf8(target_dir, safe);
+            std::string werr;
+            if (!create_directories_long(target_dir, werr) ||
+                !write_file_long(dest, data.data(), data.size(), 0, 0, 0, werr)) {
+                res.errors.push_back(table_name + "." + sname + ": " + werr);
+                continue;
+            }
+            res.files_extracted++;
+            if (recursive && data.size() >= 64) {
+                static const uint8_t kOleSig[8] = {0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1};
+                if (std::memcmp(data.data(), kOleSig, 8) == 0) {
+                    MsiDatabase ndb;
+                    std::string ne;
+                    if (ndb.open_memory(data, dest, ne)) {
+                        ExtractionOptions nopts;
+                        auto nr = extract(ndb, dest + "_nested", nopts);
+                        res.nested_extracted += nr.files_extracted;
+                    }
+                } else if (CabArchive::has_folders(data.data(), data.size())) {
+                    CabVolumeInput vol{dest, data};
+                    CabArchive ncab;
+                    std::string ne;
+                    if (ncab.open_volumes({&vol}, ne)) {
+                        ncab.extract_files(
+                            [](const CabFileEntry&) { return true; },
+                            [&](const CabFileEntry& ce, const uint8_t* ptr, size_t sz) {
+                                std::string nd = join_path_utf8(dest + "_nested", sanitize_binary_stream_name(ce.filename));
+                                std::string we;
+                                if (create_directories_long(parent_dir_utf8(nd), we) &&
+                                    write_file_long(nd, ptr, sz, ce.dos_date, ce.dos_time, ce.attribs, we)) {
+                                    res.nested_extracted++;
+                                }
+                                return true;
+                            }, ne, 1);
+                    }
+                }
+            }
+        }
+    };
+
+    dump_stream_table("Binary", "_Binary");
+    dump_stream_table("Icon", "_Icon");
+    res.total_expected = res.files_extracted;
+    res.success = res.fatal_error.empty();
+    return res;
+}
+
+VerifyResult MsiExtractor::verify_integrity(const MsiDatabase& db, int num_threads) {
+    VerifyResult vr;
+    std::string err;
+
+    std::vector<MsiFileEntry> files;
+    if (!load_files(db, files, err)) {
+        vr.errors.push_back(err);
+        return vr;
+    }
+
+    // Load MsiFileHash table (4 x int32 little-endian MD5 parts) if present
+    std::unordered_map<std::string, std::string> expected_md5;
+    if (db.table_exists("MsiFileHash")) {
+        MsiTable ht;
+        if (db.read_table("MsiFileHash", ht, err)) {
+            int c_fk = ht.column_index("File_");
+            int c_h1 = ht.column_index("HashPart1");
+            int c_h2 = ht.column_index("HashPart2");
+            int c_h3 = ht.column_index("HashPart3");
+            int c_h4 = ht.column_index("HashPart4");
+            if (c_fk >= 0 && c_h1 >= 0 && c_h2 >= 0 && c_h3 >= 0 && c_h4 >= 0) {
+                for (const auto& row : ht.rows) {
+                    uint32_t p[4] = {
+                        static_cast<uint32_t>(row[c_h1].as_int()),
+                        static_cast<uint32_t>(row[c_h2].as_int()),
+                        static_cast<uint32_t>(row[c_h3].as_int()),
+                        static_cast<uint32_t>(row[c_h4].as_int())
+                    };
+                    uint8_t raw[16];
+                    for (int i = 0; i < 4; ++i) {
+                        raw[i * 4]     = static_cast<uint8_t>(p[i] & 0xFFu);
+                        raw[i * 4 + 1] = static_cast<uint8_t>((p[i] >> 8) & 0xFFu);
+                        raw[i * 4 + 2] = static_cast<uint8_t>((p[i] >> 16) & 0xFFu);
+                        raw[i * 4 + 3] = static_cast<uint8_t>((p[i] >> 24) & 0xFFu);
+                    }
+                    static const char kHex[] = "0123456789abcdef";
+                    std::string hex(32, '\0');
+                    for (int i = 0; i < 16; ++i) {
+                        hex[i * 2] = kHex[raw[i] >> 4];
+                        hex[i * 2 + 1] = kHex[raw[i] & 0x0F];
+                    }
+                    expected_md5[row[c_fk].as_string()] = hex;
+                }
+            }
+        }
+    }
+
+    std::unordered_map<std::string, const MsiFileEntry*> exact_map, ci_map;
+    for (const auto& f : files) {
+        exact_map.emplace(f.file_key, &f);
+        ci_map.emplace(to_lower_ascii(f.file_key), &f);
+    }
+
+    // Collect CAB volumes (embedded or external)
+    std::vector<CabVolumeInput> raw_volumes;
+    std::set<std::string> seen_ci;
+    if (db.table_exists("Media")) {
+        MsiTable media_tbl;
+        if (db.read_table("Media", media_tbl, err)) {
+            int col_cab = media_tbl.column_index("Cabinet");
+            if (col_cab >= 0) {
+                for (const auto& row : media_tbl.rows) {
+                    std::string cname = trim_ascii(row[col_cab].as_string());
+                    if (cname.empty()) continue;
+                    std::vector<uint8_t> bytes;
+                    std::string rerr;
+                    if (cname[0] == '#') {
+                        std::string sname = cname.substr(1);
+                        if (seen_ci.count(to_lower_ascii(sname))) continue;
+                        if (db.read_raw_stream(sname, bytes, rerr) && CabArchive::has_folders(bytes.data(), bytes.size())) {
+                            seen_ci.insert(to_lower_ascii(sname));
+                            raw_volumes.push_back({sname, std::move(bytes)});
+                        }
+                    } else {
+                        if (seen_ci.count(to_lower_ascii(cname))) continue;
+                        std::string ext = join_path_utf8(parent_dir_utf8(db.path()), cname);
+                        if (!file_exists_long(ext)) {
+                            vr.errors.push_back("Missing external CAB: " + ext);
+                            vr.files_failed++;
+                            continue;
+                        }
+                        if (read_entire_file_long(ext, bytes, rerr) && CabArchive::has_folders(bytes.data(), bytes.size())) {
+                            seen_ci.insert(to_lower_ascii(cname));
+                            raw_volumes.push_back({cname, std::move(bytes)});
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (raw_volumes.empty()) {
+        for (const auto* strm : db.storage().list_all_streams()) {
+            if (strm->is_table) continue;
+            std::vector<uint8_t> sb;
+            std::string se;
+            if (db.storage().read_stream(*strm, sb, se) && CabArchive::has_folders(sb.data(), sb.size())) {
+                raw_volumes.push_back({strm->decoded_name, std::move(sb)});
+            }
+        }
+    }
+
+    // Chain and verify in-memory
+    std::vector<CabHeaderInfo> hdrs(raw_volumes.size());
+    for (size_t i = 0; i < raw_volumes.size(); ++i) {
+        CabArchive::peek_header(raw_volumes[i].data.data(), raw_volumes[i].data.size(), hdrs[i]);
+    }
+    std::vector<bool> used(raw_volumes.size(), false);
+    for (size_t i = 0; i < raw_volumes.size(); ++i) {
+        if (used[i]) continue;
+        std::vector<const CabVolumeInput*> chain;
+        size_t cur = i;
+        while (!used[cur]) {
+            used[cur] = true;
+            chain.push_back(&raw_volumes[cur]);
+            int nxt = -1;
+            if (hdrs[cur].flags & 0x0002u) {
+                for (size_t j = 0; j < raw_volumes.size(); ++j) {
+                    if (!used[j] && (iequals_ascii(raw_volumes[j].name, hdrs[cur].next_cabinet) ||
+                                     (hdrs[j].set_id == hdrs[cur].set_id && hdrs[j].cab_index == hdrs[cur].cab_index + 1))) {
+                        nxt = static_cast<int>(j);
+                        break;
+                    }
+                }
+            }
+            if (nxt < 0) break;
+            cur = static_cast<size_t>(nxt);
+        }
+        CabArchive arch;
+        std::string aerr;
+        if (!arch.open_volumes(chain, aerr)) {
+            vr.errors.push_back("CAB open error: " + aerr);
+            vr.files_failed++;
+            continue;
+        }
+        std::string cerr;
+        bool ok = arch.extract_files(
+            [](const CabFileEntry&) { return true; },
+            [&](const CabFileEntry& ce, const uint8_t* data, size_t sz) -> bool {
+                VerifyFileResult vfr;
+                vfr.file_key = ce.filename;
+                vfr.actual_size = sz;
+                vfr.expected_size = ce.uncompressed_size;
+                vfr.sha256 = sha256_hex(data ? data : reinterpret_cast<const uint8_t*>(""), sz);
+                vfr.md5 = md5_hex(data ? data : reinterpret_cast<const uint8_t*>(""), sz);
+
+                const MsiFileEntry* mf = nullptr;
+                auto it = exact_map.find(ce.filename);
+                if (it != exact_map.end()) mf = it->second;
+                else {
+                    auto it2 = ci_map.find(to_lower_ascii(ce.filename));
+                    if (it2 != ci_map.end()) mf = it2->second;
+                }
+                if (mf) {
+                    vfr.long_name = mf->long_name;
+                    vfr.relative_dir = mf->relative_dir;
+                    if (mf->file_size > 0) vfr.expected_size = static_cast<uint64_t>(mf->file_size);
+                } else {
+                    vfr.long_name = ce.filename;
+                }
+                vfr.size_ok = (vfr.actual_size == vfr.expected_size);
+                auto hit = expected_md5.find(vfr.file_key);
+                if (hit != expected_md5.end()) {
+                    vfr.md5_checked = true;
+                    vfr.md5_ok = iequals_ascii(vfr.md5, hit->second);
+                    if (vfr.md5_ok) vr.msi_hash_verified++;
+                }
+                if (!vfr.size_ok || (vfr.md5_checked && !vfr.md5_ok)) {
+                    vr.files_failed++;
+                    vr.errors.push_back("Integrity mismatch on " + vfr.long_name);
+                }
+                vr.files_checked++;
+                vr.files.push_back(std::move(vfr));
+                return true;
+            },
+            cerr, num_threads);
+        if (!ok) {
+            vr.errors.push_back(cerr);
+            vr.files_failed++;
+        }
+    }
+
+    vr.success = vr.errors.empty() && vr.files_failed == 0;
+    return vr;
 }
 
 } // namespace lessmsi

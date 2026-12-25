@@ -3,7 +3,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstring>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
 
 namespace lessmsi {
 
@@ -724,6 +728,214 @@ private:
     int bits_left_ = 0;
 };
 
+// ============================================================================
+// Pure C++ Microsoft Quantum (0x0002) Arithmetic-Coded LZ77 Decompressor
+// ============================================================================
+
+class QuantumDecoder {
+public:
+    bool init(int window_bits, std::string& error) {
+        if (window_bits < 10 || window_bits > 21) {
+            error = "Unsupported Quantum window bits: " + std::to_string(window_bits);
+            return false;
+        }
+        window_size_ = 1u << window_bits;
+        window_.assign(window_size_, 0);
+        window_pos_ = 0;
+
+        int max_pos_slots = window_bits * 2;
+        init_model(m0_, 0, 64);
+        init_model(m1_, 64, 64);
+        init_model(m2_, 128, 64);
+        init_model(m3_, 192, 64);
+        init_model(m4_, 0, std::min(max_pos_slots, 24));
+        init_model(m5_, 0, std::min(max_pos_slots, 36));
+        init_model(m6len_, 0, 27);
+        init_model(m6pos_, 0, std::min(max_pos_slots, 42));
+        init_model(m7_, 0, 7);
+        return true;
+    }
+
+    bool decompress_frame(const uint8_t* in, size_t in_len, uint8_t* out, size_t out_len, std::string& error) {
+        static const uint32_t kPosBase[42] = {
+            0,1,2,3,4,6,8,12,16,24,32,48,64,96,128,192,256,384,512,768,1024,1536,
+            2048,3072,4096,6144,8192,12288,16384,24576,32768,49152,65536,98304,
+            131072,196608,262144,393216,524288,786432,1048576,1572864
+        };
+        static const uint8_t kPosExtra[42] = {
+            0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,
+            14,14,15,15,16,16,17,17,18,18,19,19
+        };
+        static const uint16_t kLenBase[27] = {
+            0,1,2,3,4,5,6,8,10,12,14,18,22,26,30,38,46,54,62,78,94,110,126,158,190,222,254
+        };
+        static const uint8_t kLenExtra[27] = {
+            0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0
+        };
+
+        in_ = in;
+        in_len_ = in_len;
+        in_pos_ = 0;
+        bitbuf_ = 0;
+        bits_left_ = 0;
+
+        uint16_t H = 0xFFFFu;
+        uint16_t L = 0x0000u;
+        uint16_t C = static_cast<uint16_t>(read_bits(16));
+
+        auto decode_arith = [&](Model& m) -> int {
+            uint32_t range = static_cast<uint32_t>(H - L) + 1u;
+            uint32_t total = m.syms[0].cumfreq;
+            if (total == 0) return -1;
+            uint32_t symf = (((static_cast<uint32_t>(C - L) + 1u) * total) - 1u) / range;
+            int i = 1;
+            while (i < m.entries && m.syms[static_cast<size_t>(i)].cumfreq > symf) ++i;
+            --i;
+            uint16_t sym = m.syms[static_cast<size_t>(i)].sym;
+            H = static_cast<uint16_t>(L + (range * m.syms[static_cast<size_t>(i)].cumfreq) / total - 1u);
+            L = static_cast<uint16_t>(L + (range * m.syms[static_cast<size_t>(i + 1)].cumfreq) / total);
+
+            // Update adaptive frequency table
+            for (int k = i; k >= 0; --k) m.syms[static_cast<size_t>(k)].cumfreq += 8;
+            if (m.syms[0].cumfreq > 3800) {
+                if (--m.shiftsleft > 0) {
+                    for (int k = m.entries - 1; k >= 0; --k) {
+                        uint16_t f = static_cast<uint16_t>((m.syms[static_cast<size_t>(k)].cumfreq -
+                                                            m.syms[static_cast<size_t>(k + 1)].cumfreq + 1) >> 1);
+                        if (f == 0) f = 1;
+                        m.syms[static_cast<size_t>(k)].cumfreq =
+                            static_cast<uint16_t>(m.syms[static_cast<size_t>(k + 1)].cumfreq + f);
+                    }
+                } else {
+                    m.shiftsleft = 50;
+                    for (int k = 0; k < m.entries; ++k) {
+                        m.syms[static_cast<size_t>(k)].cumfreq = static_cast<uint16_t>(
+                            (m.syms[static_cast<size_t>(k)].cumfreq - m.syms[static_cast<size_t>(k + 1)].cumfreq + 1) >> 1);
+                    }
+                    // Sort descending by frequency
+                    for (int a = 0; a < m.entries - 1; ++a) {
+                        for (int b = a + 1; b < m.entries; ++b) {
+                            if (m.syms[static_cast<size_t>(a)].cumfreq < m.syms[static_cast<size_t>(b)].cumfreq) {
+                                std::swap(m.syms[static_cast<size_t>(a)], m.syms[static_cast<size_t>(b)]);
+                            }
+                        }
+                    }
+                    uint16_t acc = 0;
+                    for (int k = m.entries - 1; k >= 0; --k) {
+                        acc = static_cast<uint16_t>(acc + m.syms[static_cast<size_t>(k)].cumfreq);
+                        m.syms[static_cast<size_t>(k)].cumfreq = acc;
+                    }
+                }
+            }
+
+            // Renormalize arithmetic coding window
+            for (;;) {
+                if ((L & 0x8000u) != (H & 0x8000u)) {
+                    if ((L & 0x4000u) && !(H & 0x4000u)) {
+                        C ^= 0x4000u;
+                        L &= 0x3FFFu;
+                        H |= 0x4000u;
+                    } else {
+                        break;
+                    }
+                }
+                L <<= 1;
+                H = static_cast<uint16_t>((H << 1) | 1u);
+                C = static_cast<uint16_t>((C << 1) | read_bits(1));
+            }
+            return sym;
+        };
+
+        size_t out_pos = 0;
+        while (out_pos < out_len) {
+            int sel = decode_arith(m7_);
+            if (sel < 0) {
+                error = "Quantum corrupt selector symbol.";
+                return false;
+            }
+            if (sel < 4) {
+                Model& ml = (sel == 0) ? m0_ : (sel == 1) ? m1_ : (sel == 2) ? m2_ : m3_;
+                int lit = decode_arith(ml);
+                if (lit < 0) { error = "Quantum corrupt literal."; return false; }
+                uint8_t b = static_cast<uint8_t>(lit);
+                window_[window_pos_] = b;
+                window_pos_ = (window_pos_ + 1) & (window_size_ - 1);
+                out[out_pos++] = b;
+            } else {
+                uint32_t match_len = 0;
+                int pos_slot = 0;
+                if (sel == 4) {
+                    match_len = 3;
+                    pos_slot = decode_arith(m4_);
+                } else if (sel == 5) {
+                    match_len = 4;
+                    pos_slot = decode_arith(m5_);
+                } else {
+                    int lsym = decode_arith(m6len_);
+                    if (lsym < 0 || lsym >= 27) { error = "Quantum corrupt match length."; return false; }
+                    match_len = 5u + kLenBase[lsym] + read_bits(kLenExtra[lsym]);
+                    pos_slot = decode_arith(m6pos_);
+                }
+                if (pos_slot < 0 || pos_slot >= 42) { error = "Quantum corrupt match position."; return false; }
+                uint32_t match_off = kPosBase[pos_slot] + read_bits(kPosExtra[pos_slot]) + 1u;
+                if (out_pos + match_len > out_len) {
+                    error = "Quantum match exceeds frame boundary.";
+                    return false;
+                }
+                uint32_t src = (window_pos_ - match_off) & (window_size_ - 1);
+                for (uint32_t k = 0; k < match_len; ++k) {
+                    uint8_t b = window_[src];
+                    src = (src + 1) & (window_size_ - 1);
+                    window_[window_pos_] = b;
+                    window_pos_ = (window_pos_ + 1) & (window_size_ - 1);
+                    out[out_pos++] = b;
+                }
+            }
+        }
+        return true;
+    }
+
+private:
+    struct ModelSym { uint16_t sym = 0; uint16_t cumfreq = 0; };
+    struct Model {
+        int entries = 0;
+        int shiftsleft = 4;
+        std::vector<ModelSym> syms;
+    };
+
+    static void init_model(Model& m, int start, int len) {
+        m.entries = len;
+        m.shiftsleft = 4;
+        m.syms.resize(static_cast<size_t>(len + 1));
+        for (int i = 0; i < len; ++i) {
+            m.syms[static_cast<size_t>(i)].sym = static_cast<uint16_t>(start + i);
+            m.syms[static_cast<size_t>(i)].cumfreq = static_cast<uint16_t>((len - i) * 1);
+        }
+        m.syms[static_cast<size_t>(len)].cumfreq = 0;
+    }
+
+    uint32_t read_bits(int n) {
+        if (n == 0) return 0;
+        while (bits_left_ < n) {
+            uint8_t b = (in_pos_ < in_len_) ? in_[in_pos_++] : 0;
+            bitbuf_ = (bitbuf_ << 8) | b;
+            bits_left_ += 8;
+        }
+        bits_left_ -= n;
+        return static_cast<uint32_t>((bitbuf_ >> bits_left_) & ((1ULL << n) - 1ULL));
+    }
+
+    uint32_t window_size_ = 1024;
+    std::vector<uint8_t> window_;
+    uint32_t window_pos_ = 0;
+    Model m0_, m1_, m2_, m3_, m4_, m5_, m6len_, m6pos_, m7_;
+    const uint8_t* in_ = nullptr;
+    size_t in_len_ = 0;
+    size_t in_pos_ = 0;
+    uint64_t bitbuf_ = 0;
+    int bits_left_ = 0;
+};
+
 } // namespace
 
 // ============================================================================
@@ -822,11 +1034,9 @@ bool CabArchive::open_volumes(const std::vector<const CabVolumeInput*>& volumes,
             uint16_t comp_type = rd16(d + pos + 6);
             pos += 8 + cb_cffolder;
 
-            // Check if folder 0 continues the last folder of previous volume
             bool continues_prev = (vi > 0 && fi == 0 && (hdr.flags & 0x0001u) && !folders_.empty());
             size_t target_folder_idx = 0;
             if (continues_prev) {
-                // Only merge if the previous volume had a CONTINUED_TO_NEXT file or split folder
                 target_folder_idx = folders_.size() - 1;
             } else {
                 target_folder_idx = folders_.size();
@@ -835,7 +1045,6 @@ bool CabArchive::open_volumes(const std::vector<const CabVolumeInput*>& volumes,
             }
             vol_folder_map[fi] = target_folder_idx;
 
-            // Walk CFDATA blocks for this folder in this volume
             size_t dpos = data_off;
             for (uint16_t bi = 0; bi < num_blocks; ++bi) {
                 if (dpos + 8 + cb_cfdata > sz) {
@@ -874,20 +1083,14 @@ bool CabArchive::open_volumes(const std::vector<const CabVolumeInput*>& volumes,
             fpos += 16;
             std::string raw_name = read_cstr(d, sz, fpos);
             if (fe.attribs & 0x0080u) {
-                // _A_NAME_IS_UTF
                 fe.filename = raw_name;
             } else {
                 fe.filename = codepage_to_utf8(reinterpret_cast<const uint8_t*>(raw_name.data()),
                                                raw_name.size(), 1252);
             }
 
-            // Handle multi-volume continuation folder indices:
-            // 0xFFFD = CONTINUED_FROM_PREV (already added by previous volume!)
-            // 0xFFFE = CONTINUED_TO_NEXT (lives in the last folder of this volume)
-            // 0xFFFF = CONTINUED_PREV_AND_NEXT (already added by previous volume!)
             if (fe.folder_index == 0xFFFDu || fe.folder_index == 0xFFFFu) {
-                if (vi > 0) continue; // already registered in earlier volume
-                // If volume 0 starts mid-set, map to folder 0
+                if (vi > 0) continue;
                 if (vol_folder_map.empty()) continue;
                 files_.push_back(fe);
                 merged_files_.push_back({fe, vol_folder_map[0]});
@@ -906,108 +1109,285 @@ bool CabArchive::open_volumes(const std::vector<const CabVolumeInput*>& volumes,
     return true;
 }
 
+bool CabArchive::decompress_folder_streaming(
+    size_t fi,
+    const std::vector<size_t>& wanted,
+    const std::function<bool(const CabFileEntry&, const uint8_t*, size_t, bool)>& on_chunk,
+    std::string& error) const {
+
+    const auto& folder = folders_[fi];
+    uint16_t method = folder.comp_type & 0x000Fu;
+
+    // Sort wanted file indices by folder_offset so we stream sequentially with O(1) memory overhead!
+    std::vector<size_t> ordered = wanted;
+    std::sort(ordered.begin(), ordered.end(), [&](size_t a, size_t b) {
+        return merged_files_[a].entry.folder_offset < merged_files_[b].entry.folder_offset;
+    });
+
+    uint64_t max_needed = 0;
+    for (size_t idx : ordered) {
+        const auto& fe = merged_files_[idx].entry;
+        uint64_t end_off = static_cast<uint64_t>(fe.folder_offset) + fe.uncompressed_size;
+        if (end_off > max_needed) max_needed = end_off;
+    }
+
+    MszipDecoder mszip;
+    LzxDecoder lzx;
+    QuantumDecoder quantum;
+    if (method == 2) {
+        int win_bits = (folder.comp_type >> 8) & 0x1F;
+        if (!quantum.init(win_bits, error)) return false;
+    } else if (method == 3) {
+        int win_bits = (folder.comp_type >> 8) & 0x1F;
+        if (!lzx.init(win_bits, error)) return false;
+    } else if (method != 0 && method != 1) {
+        error = "Unsupported CAB compression method: " + std::to_string(method);
+        return false;
+    }
+
+    // Track per-file progress so overlapping offsets (rare) and zero-byte files both work seamlessly
+    std::vector<uint64_t> delivered(ordered.size(), 0);
+    std::vector<bool> finished(ordered.size(), false);
+
+    auto emit_zero_byte_files = [&](uint64_t current_stream_pos) -> bool {
+        for (size_t k = 0; k < ordered.size(); ++k) {
+            if (finished[k]) continue;
+            const auto& fe = merged_files_[ordered[k]].entry;
+            if (fe.uncompressed_size == 0 && fe.folder_offset <= current_stream_pos) {
+                finished[k] = true;
+                if (!on_chunk(fe, nullptr, 0, true)) return false;
+            }
+        }
+        return true;
+    };
+
+    if (!emit_zero_byte_files(0)) return false;
+
+    uint64_t stream_pos = 0;
+    std::vector<uint8_t> partial_comp;
+    std::vector<uint8_t> blk_out;
+
+    for (const auto& blk : folder.blocks) {
+        if (stream_pos >= max_needed && partial_comp.empty()) break;
+
+        const auto& vdata = volumes_[blk.volume_idx]->data;
+        const uint8_t* ptr = vdata.data() + blk.data_offset;
+        size_t clen = blk.compressed_size;
+
+        if (blk.uncompressed_size == 0) {
+            partial_comp.insert(partial_comp.end(), ptr, ptr + clen);
+            continue;
+        }
+
+        const uint8_t* comp_ptr = ptr;
+        size_t comp_len = clen;
+        if (!partial_comp.empty()) {
+            partial_comp.insert(partial_comp.end(), ptr, ptr + clen);
+            comp_ptr = partial_comp.data();
+            comp_len = partial_comp.size();
+        }
+
+        blk_out.resize(blk.uncompressed_size);
+        bool ok = false;
+        if (method == 0) {
+            if (comp_len != blk.uncompressed_size) {
+                error = "CAB uncompressed block size mismatch.";
+                return false;
+            }
+            std::memcpy(blk_out.data(), comp_ptr, comp_len);
+            ok = true;
+        } else if (method == 1) {
+            ok = mszip.decompress_block(comp_ptr, comp_len, blk_out.data(), blk.uncompressed_size, error);
+        } else if (method == 2) {
+            ok = quantum.decompress_frame(comp_ptr, comp_len, blk_out.data(), blk.uncompressed_size, error);
+        } else if (method == 3) {
+            ok = lzx.decompress_frame(comp_ptr, comp_len, blk_out.data(), blk.uncompressed_size, error);
+        }
+        partial_comp.clear();
+        if (!ok) return false;
+
+        uint64_t blk_start = stream_pos;
+        uint64_t blk_end = stream_pos + blk.uncompressed_size;
+
+        // Deliver slices intersecting [blk_start, blk_end)
+        for (size_t k = 0; k < ordered.size(); ++k) {
+            if (finished[k]) continue;
+            const auto& fe = merged_files_[ordered[k]].entry;
+            uint64_t fstart = fe.folder_offset;
+            uint64_t fend = fstart + fe.uncompressed_size;
+            if (fstart >= blk_end) break; // ordered by folder_offset
+            if (fend <= blk_start) continue;
+
+            uint64_t lo = std::max(blk_start, fstart);
+            uint64_t hi = std::min(blk_end, fend);
+            size_t slice_off = static_cast<size_t>(lo - blk_start);
+            size_t slice_len = static_cast<size_t>(hi - lo);
+            delivered[k] += slice_len;
+            bool is_final = (delivered[k] >= fe.uncompressed_size);
+            if (is_final) finished[k] = true;
+            if (!on_chunk(fe, blk_out.data() + slice_off, slice_len, is_final)) {
+                return false;
+            }
+        }
+
+        stream_pos = blk_end;
+        if (!emit_zero_byte_files(stream_pos)) return false;
+    }
+
+    // Verify all requested files completed cleanly
+    for (size_t k = 0; k < ordered.size(); ++k) {
+        if (!finished[k]) {
+            const auto& fe = merged_files_[ordered[k]].entry;
+            error = "CAB file '" + fe.filename + "' extends beyond decompressed folder bounds.";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool CabArchive::extract_files_streaming(
+    const std::function<bool(const CabFileEntry&)>& should_extract,
+    const std::function<bool(const CabFileEntry&, const uint8_t*, size_t, bool)>& on_chunk,
+    std::string& error,
+    int num_threads) const {
+
+    std::vector<std::vector<size_t>> files_by_folder(folders_.size());
+    std::vector<size_t> active_folders;
+    for (size_t i = 0; i < merged_files_.size(); ++i) {
+        if (should_extract(merged_files_[i].entry)) {
+            size_t fi = merged_files_[i].merged_folder_index;
+            if (files_by_folder[fi].empty()) active_folders.push_back(fi);
+            files_by_folder[fi].push_back(i);
+        }
+    }
+    if (active_folders.empty()) return true;
+
+    int threads = num_threads;
+    if (threads <= 0) {
+        unsigned hc = std::thread::hardware_concurrency();
+        threads = hc > 0 ? static_cast<int>(hc) : 1;
+    }
+    if (threads > static_cast<int>(active_folders.size())) {
+        threads = static_cast<int>(active_folders.size());
+    }
+
+    if (threads <= 1) {
+        bool any_err = false;
+        std::string first_err;
+        for (size_t fi : active_folders) {
+            bool cancelled = false;
+            auto wrapped_cb = [&](const CabFileEntry& fe, const uint8_t* ptr, size_t len, bool is_final) -> bool {
+                if (!on_chunk(fe, ptr, len, is_final)) {
+                    cancelled = true;
+                    return false;
+                }
+                return true;
+            };
+            std::string local_err;
+            if (!decompress_folder_streaming(fi, files_by_folder[fi], wrapped_cb, local_err)) {
+                if (cancelled) {
+                    error = local_err;
+                    return false;
+                }
+                if (!any_err) {
+                    any_err = true;
+                    first_err = local_err;
+                }
+            }
+        }
+        if (any_err) {
+            error = first_err;
+            return false;
+        }
+        return true;
+    }
+
+    // Parallel folder decompression with mutex-serialized delivery callback.
+    // A corrupt/truncated folder records an error without aborting healthy sibling folders;
+    // only an explicit false return from on_chunk cancels all workers.
+    std::mutex cb_mutex;
+    std::atomic<size_t> next_job{0};
+    std::atomic<bool> cancelled{false};
+    std::atomic<bool> has_error{false};
+    std::string first_error;
+
+    auto worker = [&]() {
+        while (!cancelled.load()) {
+            size_t j = next_job.fetch_add(1);
+            if (j >= active_folders.size()) break;
+            size_t fi = active_folders[j];
+            std::string local_err;
+            bool local_cancel = false;
+            auto locked_cb = [&](const CabFileEntry& fe, const uint8_t* ptr, size_t len, bool is_final) -> bool {
+                std::lock_guard<std::mutex> lk(cb_mutex);
+                if (cancelled.load()) return false;
+                if (!on_chunk(fe, ptr, len, is_final)) {
+                    local_cancel = true;
+                    cancelled.store(true);
+                    return false;
+                }
+                return true;
+            };
+            if (!decompress_folder_streaming(fi, files_by_folder[fi], locked_cb, local_err)) {
+                if (!local_cancel) {
+                    std::lock_guard<std::mutex> lk(cb_mutex);
+                    if (!has_error.exchange(true)) {
+                        first_error = local_err;
+                    }
+                }
+            }
+        }
+    };
+
+    std::vector<std::thread> pool;
+    pool.reserve(static_cast<size_t>(threads));
+    for (int t = 0; t < threads; ++t) pool.emplace_back(worker);
+    for (auto& th : pool) th.join();
+
+    if (cancelled.load() || has_error.load()) {
+        error = first_error;
+        return false;
+    }
+    return true;
+}
+
 bool CabArchive::extract_files(
     const std::function<bool(const CabFileEntry&)>& should_extract,
     const std::function<bool(const CabFileEntry&, const uint8_t*, size_t)>& on_file_data,
-    std::string& error) const {
+    std::string& error,
+    int num_threads) const {
 
-    // Group selected files by merged_folder_index so each folder is decompressed only once!
-    std::vector<std::vector<size_t>> files_by_folder(folders_.size());
-    for (size_t i = 0; i < merged_files_.size(); ++i) {
-        if (should_extract(merged_files_[i].entry)) {
-            files_by_folder[merged_files_[i].merged_folder_index].push_back(i);
-        }
-    }
+    // Assemble each individual file (never holds the whole folder in RAM, only the active file!)
+    std::mutex map_mtx;
+    std::unordered_map<std::string, std::vector<uint8_t>> inflight;
 
-    for (size_t fi = 0; fi < folders_.size(); ++fi) {
-        const auto& wanted = files_by_folder[fi];
-        if (wanted.empty()) continue;
-
-        const auto& folder = folders_[fi];
-        uint16_t method = folder.comp_type & 0x000Fu;
-
-        // Compute highest byte offset needed from this folder
-        uint64_t max_needed = 0;
-        for (size_t idx : wanted) {
-            const auto& fe = merged_files_[idx].entry;
-            uint64_t end_off = static_cast<uint64_t>(fe.folder_offset) + fe.uncompressed_size;
-            if (end_off > max_needed) max_needed = end_off;
-        }
-
-        // Prepare decompressor for this folder
-        MszipDecoder mszip;
-        LzxDecoder lzx;
-        if (method == 3) {
-            int win_bits = (folder.comp_type >> 8) & 0x1F;
-            if (!lzx.init(win_bits, error)) return false;
-        } else if (method != 0 && method != 1) {
-            error = "Unsupported CAB compression method: " + std::to_string(method);
-            return false;
-        }
-
-        // Decompress folder blocks up to max_needed
-        std::vector<uint8_t> folder_buf;
-        folder_buf.reserve(static_cast<size_t>(std::min<uint64_t>(max_needed, 256ULL * 1024 * 1024)));
-
-        std::vector<uint8_t> partial_comp;
-        for (const auto& blk : folder.blocks) {
-            if (folder_buf.size() >= max_needed && partial_comp.empty()) break;
-
-            const auto& vdata = volumes_[blk.volume_idx]->data;
-            const uint8_t* ptr = vdata.data() + blk.data_offset;
-            size_t clen = blk.compressed_size;
-
-            if (blk.uncompressed_size == 0) {
-                // Split CFDATA across volume boundary: buffer compressed bytes until completing block
-                partial_comp.insert(partial_comp.end(), ptr, ptr + clen);
-                continue;
+    return extract_files_streaming(
+        should_extract,
+        [&](const CabFileEntry& fe, const uint8_t* chunk, size_t len, bool is_final) -> bool {
+            // Fast path: single-chunk file (most files <= 32KB) needs zero copy!
+            std::string key = fe.filename + "#" + std::to_string(fe.folder_index) + ":" + std::to_string(fe.folder_offset);
+            if (is_final && len == fe.uncompressed_size) {
+                return on_file_data(fe, chunk, len);
             }
-
-            const uint8_t* comp_ptr = ptr;
-            size_t comp_len = clen;
-            if (!partial_comp.empty()) {
-                partial_comp.insert(partial_comp.end(), ptr, ptr + clen);
-                comp_ptr = partial_comp.data();
-                comp_len = partial_comp.size();
-            }
-
-            size_t old_sz = folder_buf.size();
-            folder_buf.resize(old_sz + blk.uncompressed_size);
-            uint8_t* dst = folder_buf.data() + old_sz;
-
-            bool ok = false;
-            if (method == 0) {
-                if (comp_len != blk.uncompressed_size) {
-                    error = "CAB uncompressed block size mismatch.";
-                    return false;
+            std::vector<uint8_t> completed;
+            bool ready = false;
+            {
+                std::lock_guard<std::mutex> lk(map_mtx);
+                auto& buf = inflight[key];
+                if (buf.empty() && fe.uncompressed_size > 0) buf.reserve(fe.uncompressed_size);
+                if (len > 0 && chunk) buf.insert(buf.end(), chunk, chunk + len);
+                if (is_final) {
+                    completed = std::move(buf);
+                    inflight.erase(key);
+                    ready = true;
                 }
-                std::memcpy(dst, comp_ptr, comp_len);
-                ok = true;
-            } else if (method == 1) {
-                ok = mszip.decompress_block(comp_ptr, comp_len, dst, blk.uncompressed_size, error);
-            } else if (method == 3) {
-                ok = lzx.decompress_frame(comp_ptr, comp_len, dst, blk.uncompressed_size, error);
             }
-            partial_comp.clear();
-            if (!ok) return false;
-        }
-
-        // Deliver extracted files in this folder
-        for (size_t idx : wanted) {
-            const auto& fe = merged_files_[idx].entry;
-            uint64_t end_off = static_cast<uint64_t>(fe.folder_offset) + fe.uncompressed_size;
-            if (end_off > folder_buf.size()) {
-                error = "CAB file '" + fe.filename + "' extends beyond decompressed folder bounds.";
-                return false;
+            if (ready) {
+                return on_file_data(fe, completed.empty() ? nullptr : completed.data(), completed.size());
             }
-            const uint8_t* fptr = fe.uncompressed_size > 0 ? (folder_buf.data() + fe.folder_offset) : nullptr;
-            if (!on_file_data(fe, fptr, fe.uncompressed_size)) {
-                return false;
-            }
-        }
-    }
-
-    return true;
+            return true;
+        },
+        error, num_threads);
 }
 
 } // namespace lessmsi

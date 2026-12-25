@@ -1,7 +1,7 @@
 {
   "upstream_repo": "activescott/lessmsi",
   "fork_repo": "testednation/lessmsi",
-  "current_version": "3.0.0",
+  "current_version": "3.1.0",
   "tracked_issues": {
     "332": {
       "status": "monitored",
@@ -69,6 +69,12 @@
       "resolution": "Stub/wrapper MSIs (Thunderbird/Firefox) extract payload streams from the Binary table into _Binary/ and display clearly in GUI.",
       "files": ["src/core/msi_extractor.cpp", "src/gui/main_gui.cpp"]
     },
+    "290": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added --layout=msiexec CLI option and GUI preference to expand standard Windows Installer folder tokens (ProgramFilesFolder -> Program Files, SystemFolder -> System32, etc.) and strip SourceDir/.",
+      "files": ["src/core/msi_extractor.cpp", "src/cli/main.cpp", "src/gui/main_gui.cpp", "tests/test_main.cpp"]
+    },
     "242": {
       "status": "fixed",
       "version": "3.0.0",
@@ -95,8 +101,8 @@
     "214": {
       "status": "fixed",
       "version": "3.0.0",
-      "resolution": "Native Explorer shortcut helper supports per-user HKCU\\Software\\Classes (no admin required), SystemFileAssociations\\.msi for Windows 11, and immediate SHChangeNotify refresh.",
-      "files": ["src/explorer_helper/main.cpp", "src/gui/main_gui.cpp"]
+      "resolution": "Native Explorer shortcut helper supports per-user HKCU\\Software\\Classes (no admin required), SystemFileAssociations\\.msi for Windows 11, and sparse MSIX manifest in packaging/win11-context-menu/.",
+      "files": ["src/explorer_helper/main.cpp", "src/gui/main_gui.cpp", "packaging/win11-context-menu/"]
     },
     "209": {
       "status": "fixed",
@@ -128,6 +134,12 @@
       "resolution": "CLI [file_names] filter supports glob wildcards (*, ?) automatically plus --regex and inline re:<pattern> regular expressions.",
       "files": ["src/core/msi_extractor.cpp", "src/cli/main.cpp", "tests/test_main.cpp"]
     },
+    "181": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "First-class automation & scripting support: --json output across ls/l/s/audit/diff/test/mst, --batch extraction, dump-tables, and C ABI shared library (liblessmsi / lessmsi.dll) for Python/PowerShell/C#/Rust/Go FFI.",
+      "files": ["src/cli/main.cpp", "src/core/msi_inspector.cpp", "include/lessmsi/lessmsi_c.h", "src/core/lessmsi_c.cpp"]
+    },
     "175": {
       "status": "fixed",
       "version": "3.0.0",
@@ -140,10 +152,16 @@
       "resolution": "Clear diagnostic naming the missing external CAB path plus --ignore-missing-cabs option.",
       "files": ["src/core/msi_extractor.cpp"]
     },
+    "151": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added pure C++ CFBF v3 & MSZIP CAB repacking via `lessmsi recompress` and GUI Tools -> Recompress MSI.",
+      "files": ["include/lessmsi/msi_editor.hpp", "src/core/msi_editor.cpp", "src/cli/main.cpp", "src/gui/main_gui.cpp", "tests/test_main.cpp"]
+    },
     "139": {
       "status": "fixed",
       "version": "3.0.0",
-      "resolution": "All components (CFBF, MSI DB, MSZIP/LZX CAB decompressor, CLI, GUI) are compiled cleanly from C/C++ source with zero prebuilt binary DLLs.",
+      "resolution": "All components (CFBF, MSI DB, MSZIP/Quantum/LZX CAB decompressor, CLI, GUI) are compiled cleanly from C/C++ source with zero prebuilt binary DLLs.",
       "files": ["CMakeLists.txt", "src/core/"]
     },
     "138": {
@@ -167,7 +185,7 @@
     "132": {
       "status": "fixed",
       "version": "3.0.0",
-      "resolution": "Pure CMake-built native MS-CAB decompressor (NONE, MSZIP, LZX) replaces external libmspack DLL.",
+      "resolution": "Pure CMake-built native MS-CAB decompressor (NONE, MSZIP, Quantum, LZX) replaces external libmspack DLL.",
       "files": ["CMakeLists.txt", "src/core/cab_reader.cpp"]
     },
     "130": {
@@ -193,6 +211,12 @@
       "version": "3.0.0",
       "resolution": "Added -c/--continue-on-error CLI flag and interactive Continue / Ignore All / Abort error dialog + summary in GUI.",
       "files": ["src/core/msi_extractor.cpp", "src/cli/main.cpp", "src/gui/main_gui.cpp", "tests/test_main.cpp"]
+    },
+    "110": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added `lessmsi replace-file` (replaces a file inside an embedded CAB and updates File.FileSize), plus `set-prop` and `patch-uac`, powered by pure C++ CFBF v3 & MSZIP writers.",
+      "files": ["include/lessmsi/msi_editor.hpp", "src/core/msi_editor.cpp", "src/cli/main.cpp", "tests/test_main.cpp"]
     },
     "106": {
       "status": "fixed",
@@ -226,15 +250,81 @@
     },
     "69": {
       "status": "fixed",
-      "version": "3.0.0",
-      "resolution": "Core engine is exposed as a standalone reusable C++17 static library (liblessmsi_core) with clean public headers in include/lessmsi/.",
-      "files": ["include/lessmsi/", "CMakeLists.txt"]
+      "version": "3.1.0",
+      "resolution": "Exposed both C++17 static library (liblessmsi_core) and stable C ABI shared library (liblessmsi.so / liblessmsi.dylib / lessmsi.dll + include/lessmsi/lessmsi_c.h) for Python, Rust, Go, C#, and PowerShell FFI.",
+      "files": ["include/lessmsi/lessmsi_c.h", "src/core/lessmsi_c.cpp", "CMakeLists.txt"]
     },
     "68": {
       "status": "fixed",
       "version": "3.0.0",
       "resolution": "Portable ZIP distribution + portable lessmsi.ini mode.",
       "files": ["src/gui/main_gui.cpp"]
+    },
+    "57": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added clickable column header sorting (Name, Directory, Size, Version) with ascending/descending toggle in native Win32 GUI ListView.",
+      "files": ["src/gui/main_gui.cpp"]
+    },
+    "54": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added Registry table export to standard Windows Registry Editor 5.00 (.reg) format via `lessmsi reg` and GUI Tools -> Export Registry (.reg).",
+      "files": ["include/lessmsi/msi_inspector.hpp", "src/core/msi_inspector.cpp", "src/cli/main.cpp", "src/gui/main_gui.cpp", "tests/test_main.cpp"]
+    },
+    "50": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added split-pane Directory TreeView synchronized with the checkable file list in the native Win32 GUI.",
+      "files": ["src/gui/main_gui.cpp"]
+    },
+    "45": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added `lessmsi dump-tables` and GUI Tools -> Dump All Tables to export every MSI table at once to CSV or JSON.",
+      "files": ["include/lessmsi/msi_inspector.hpp", "src/core/msi_inspector.cpp", "src/cli/main.cpp", "src/gui/main_gui.cpp", "tests/test_main.cpp"]
+    },
+    "43": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Credited contributors in the native GUI About dialog.",
+      "files": ["src/gui/main_gui.cpp"]
+    },
+    "34": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added inline text/hex stream preview pane on the Streams tab in the native Win32 GUI.",
+      "files": ["src/gui/main_gui.cpp"]
+    },
+    "27": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added batch extraction via `lessmsi x --batch` CLI and multi-file drag-and-drop in the native Win32 GUI.",
+      "files": ["src/cli/main.cpp", "src/gui/main_gui.cpp"]
+    },
+    "20": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added direct Binary & Icon stream extraction via `lessmsi xb` and GUI Tools -> Extract Binary & Icon Streams.",
+      "files": ["src/core/msi_extractor.cpp", "src/cli/main.cpp", "src/gui/main_gui.cpp", "tests/test_main.cpp"]
+    },
+    "6": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Trimmed whitespace/control characters on Media.Cabinet stream references and added case-insensitive fallback for InstallShield-generated MSIs.",
+      "files": ["src/core/msi_extractor.cpp"]
+    },
+    "3": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added full native macOS (Universal arm64 + x86_64) CI testing, GitHub Release binaries, and Homebrew formula.",
+      "files": [".github/workflows/ci.yml", ".github/workflows/release.yml", "packaging/homebrew/lessmsi.rb"]
+    },
+    "2": {
+      "status": "fixed",
+      "version": "3.1.0",
+      "resolution": "Added `lessmsi audit` (CustomAction/NoImpersonate/SYSTEM analyzer + script extractor), `lessmsi patch-uac` (clears msidbCustomActionTypeNoImpersonate flags), and GUI Security Audit tab + UAC Patch tool.",
+      "files": ["src/core/msi_inspector.cpp", "src/core/msi_editor.cpp", "src/cli/main.cpp", "src/gui/main_gui.cpp", "tests/test_main.cpp"]
     }
   }
 }

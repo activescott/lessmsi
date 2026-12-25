@@ -80,6 +80,38 @@ std::string CfbfReader::decode_msi_name(const std::u16string& raw, bool& is_tabl
     return out;
 }
 
+std::u16string CfbfReader::encode_msi_name(const std::string& name, bool is_table) {
+    auto b64_val = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'A' && c <= 'Z') return 10 + (c - 'A');
+        if (c >= 'a' && c <= 'z') return 36 + (c - 'a');
+        if (c == '.') return 62;
+        if (c == '_') return 63;
+        return -1;
+    };
+    std::u16string out;
+    if (is_table) out.push_back(static_cast<char16_t>(0x4840u));
+    size_t i = 0;
+    while (i < name.size()) {
+        int v1 = b64_val(name[i]);
+        if (v1 >= 0) {
+            if (i + 1 < name.size()) {
+                int v2 = b64_val(name[i + 1]);
+                if (v2 >= 0) {
+                    out.push_back(static_cast<char16_t>(0x3800u + v1 + (v2 << 6)));
+                    i += 2;
+                    continue;
+                }
+            }
+            out.push_back(static_cast<char16_t>(0x4800u + v1));
+            ++i;
+        } else {
+            out.push_back(static_cast<char16_t>(static_cast<unsigned char>(name[i++])));
+        }
+    }
+    return out;
+}
+
 bool CfbfReader::open(const std::string& file_path, std::string& error) {
     std::vector<uint8_t> buf;
     if (!read_entire_file_long(file_path, buf, error)) {
@@ -249,11 +281,15 @@ bool CfbfReader::parse(std::string& error) {
         }
     }
 
-    // 6. Read Root Entry's MiniStream if present
-    if (!entries_.empty() && entries_[0].object_type == 5 &&
-        entries_[0].start_sector < 0xFFFFFFFAu && entries_[0].size > 0) {
-        std::string ms_err;
-        read_sector_chain(entries_[0].start_sector, entries_[0].size, mini_stream_, ms_err);
+    // 6. Read Root Entry's MiniStream & CLSID if present
+    if (!entries_.empty() && entries_[0].object_type == 5) {
+        if (dir_bytes.size() >= 0x60) {
+            std::memcpy(root_clsid_, dir_bytes.data() + 0x50, 16);
+        }
+        if (entries_[0].start_sector < 0xFFFFFFFAu && entries_[0].size > 0) {
+            std::string ms_err;
+            read_sector_chain(entries_[0].start_sector, entries_[0].size, mini_stream_, ms_err);
+        }
     }
 
     return true;
@@ -413,6 +449,16 @@ std::vector<const CfbfEntry*> CfbfReader::list_all_streams() const {
     std::vector<const CfbfEntry*> res;
     for (const auto& e : entries_) {
         if (e.object_type == 2) {
+            res.push_back(&e);
+        }
+    }
+    return res;
+}
+
+std::vector<const CfbfEntry*> CfbfReader::list_children_of(int32_t parent_id) const {
+    std::vector<const CfbfEntry*> res;
+    for (const auto& e : entries_) {
+        if ((e.object_type == 1 || e.object_type == 2) && e.parent_id == parent_id) {
             res.push_back(&e);
         }
     }

@@ -67,6 +67,12 @@ struct ExtractionOptions {
     bool continue_on_error = false;
     // Allow extraction when some external CAB files are missing (#175)
     bool ignore_missing_cabs = false;
+    // Expand standard Windows Installer directory properties like msiexec /a (#290)
+    bool msiexec_layout = false;
+    // Recursively extract embedded .msi / .cab payloads found inside extracted files
+    bool recursive = false;
+    // Number of threads for parallel CAB folder decompression (0 = auto, 1 = single-threaded)
+    int num_threads = 0;
     // Progress callback (optional)
     std::function<void(const ExtractionProgressInfo&)> progress_cb;
     // Interactive error callback (optional, e.g. for GUI Abort/Continue/Ignore All dialog #116)
@@ -77,10 +83,33 @@ struct ExtractionResult {
     bool success = false;
     int files_extracted = 0;
     int total_expected = 0;
+    int nested_extracted = 0;
     bool used_binary_fallback = false;
     std::vector<std::string> warnings;
     std::vector<std::string> errors;
     std::string fatal_error;
+};
+
+struct VerifyFileResult {
+    std::string file_key;
+    std::string long_name;
+    std::string relative_dir;
+    uint64_t expected_size = 0;
+    uint64_t actual_size = 0;
+    std::string sha256;
+    std::string md5;
+    bool size_ok = true;
+    bool md5_checked = false;
+    bool md5_ok = true;
+};
+
+struct VerifyResult {
+    bool success = false;
+    int files_checked = 0;
+    int files_failed = 0;
+    int msi_hash_verified = 0;
+    std::vector<VerifyFileResult> files;
+    std::vector<std::string> errors;
 };
 
 class MsiExtractor {
@@ -94,12 +123,14 @@ public:
     static bool resolve_directory_path(const std::vector<MsiDirectoryEntry>& dirs,
                                        int dir_index,
                                        std::string& rel_path_out,
-                                       std::string& error);
+                                       std::string& error,
+                                       bool msiexec_layout = false);
 
     // Load all files from the File/Component/Directory tables (validates cycles and filenames).
     static bool load_files(const MsiDatabase& db,
                            std::vector<MsiFileEntry>& files_out,
-                           std::string& error);
+                           std::string& error,
+                           bool msiexec_layout = false);
 
     // Check if an MSI file matches a filter (supports bare name, full relative path #130, glob *, ?, and regex #186).
     static bool matches_filter(const MsiFileEntry& file, const std::string& pattern, bool use_regex);
@@ -113,6 +144,14 @@ public:
     static ExtractionResult extract_file(const std::string& msi_path,
                                          const std::string& output_dir,
                                          const ExtractionOptions& options = {});
+
+    // Directly extract all Binary and Icon table streams on ANY MSI (#20).
+    static ExtractionResult extract_binary_and_icons(const MsiDatabase& db,
+                                                     const std::string& output_dir,
+                                                     bool recursive = false);
+
+    // Verify all CAB payloads in memory without writing to disk (checks sizes + MsiFileHash MD5 + SHA-256).
+    static VerifyResult verify_integrity(const MsiDatabase& db, int num_threads = 0);
 
     // Split MSI "short|long" filename safely (fixes #301 bounds check)
     static void split_msi_filename(const std::string& raw, std::string& short_out, std::string& long_out);

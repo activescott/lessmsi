@@ -1,4 +1,5 @@
 #include <lessmsi/msi_db.hpp>
+#include <lessmsi/hash_json.hpp>
 #include <lessmsi/utf_util.hpp>
 
 #include <algorithm>
@@ -113,6 +114,34 @@ std::string MsiTable::to_csv() const {
         }
         out.push_back('\n');
     }
+    return out;
+}
+
+std::string MsiTable::to_json() const {
+    std::string out = "{\n  \"table\": " + json_quote(name) + ",\n  \"columns\": [";
+    for (size_t i = 0; i < columns.size(); ++i) {
+        if (i > 0) out += ", ";
+        out += json_quote(columns[i].name);
+    }
+    out += "],\n  \"rows\": [\n";
+    for (size_t r = 0; r < rows.size(); ++r) {
+        if (r > 0) out += ",\n";
+        out += "    {";
+        for (size_t c = 0; c < rows[r].size() && c < columns.size(); ++c) {
+            if (c > 0) out += ", ";
+            out += json_quote(columns[c].name) + ": ";
+            const auto& v = rows[r][c];
+            if (v.kind == MsiValue::Kind::Null) {
+                out += "null";
+            } else if (v.kind == MsiValue::Kind::Integer) {
+                out += std::to_string(v.int_val);
+            } else {
+                out += json_quote(v.str_val);
+            }
+        }
+        out += "}";
+    }
+    out += "\n  ]\n}\n";
     return out;
 }
 

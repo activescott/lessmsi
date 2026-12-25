@@ -39,6 +39,7 @@ struct MsiTable {
 
     int column_index(const std::string& col_name) const;
     std::string to_csv() const;
+    std::string to_json() const;
 };
 
 // Pure C++ Windows Installer (.msi / .msm / .msp) database reader.
@@ -50,6 +51,8 @@ public:
 
     const std::string& path() const { return path_; }
     uint16_t codepage() const { return codepage_; }
+    bool long_string_refs() const { return long_string_refs_; }
+    const std::vector<std::string>& string_pool() const { return strings_; }
     const CfbfReader& storage() const { return cfbf_; }
 
     // List all tables present in the database (including _Tables, _Columns, _Streams, _Storages)

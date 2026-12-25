@@ -1,7 +1,11 @@
 #include <lessmsi/cab_reader.hpp>
 #include <lessmsi/cfbf.hpp>
+#include <lessmsi/hash_json.hpp>
+#include <lessmsi/lessmsi_c.h>
 #include <lessmsi/msi_db.hpp>
+#include <lessmsi/msi_editor.hpp>
 #include <lessmsi/msi_extractor.hpp>
+#include <lessmsi/msi_inspector.hpp>
 #include <lessmsi/utf_util.hpp>
 #include <lessmsi/version.hpp>
 
@@ -348,6 +352,209 @@ void test_unit_issue_fixes(const fs::path& fixtures, const fs::path& work_root) 
     }
 }
 
+void test_v31_features(const fs::path& fixtures, const fs::path& work_root) {
+    // 1. SHA-256 & MD5 known vectors
+    {
+        const uint8_t abc[] = {'a', 'b', 'c'};
+        check(lessmsi::sha256_hex(abc, 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+              "v3.1: SHA-256('abc') matches NIST vector");
+        check(lessmsi::md5_hex(abc, 3) == "900150983cd24fb0d6963f7d28e17f72",
+              "v3.1: MD5('abc') matches RFC 1321 vector");
+    }
+
+    // 2. Registry .reg export (#54) + bulk dump-tables CSV/JSON (#45) + Binary/Icon extract (#20)
+    {
+        lessmsi::MsiDatabase db;
+        std::string err;
+        bool ok = db.open(lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "python-2.7.3.msi"), err);
+        std::string reg = lessmsi::MsiInspector::export_registry_reg(db, true);
+        check(ok && reg.find("Windows Registry Editor Version 5.00") == 0 &&
+              reg.find("[HKEY_") != std::string::npos,
+              "v3.1 #54: Export Registry table to .reg (python-2.7.3.msi)");
+
+        int dumped_csv = 0, dumped_json = 0;
+        fs::path csv_dir = work_root / "dump_csv";
+        fs::path json_dir = work_root / "dump_json";
+        bool d1 = lessmsi::MsiInspector::dump_all_tables(db, lessmsi::utf8_from_fs_path(csv_dir), false, dumped_csv, err);
+        bool d2 = lessmsi::MsiInspector::dump_all_tables(db, lessmsi::utf8_from_fs_path(json_dir), true, dumped_json, err);
+        check(d1 && d2 && dumped_csv > 20 && dumped_json == dumped_csv &&
+              fs::exists(csv_dir / "Property.csv") && fs::exists(json_dir / "Property.json"),
+              "v3.1 #45/#181: Bulk dump-tables CSV & JSON (" + std::to_string(dumped_csv) + " tables)");
+        remove_tree_force(csv_dir);
+        remove_tree_force(json_dir);
+
+        lessmsi::MsiDatabase nunit_db;
+        nunit_db.open(lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "NUnit-2.5.2.9222.msi"), err);
+        fs::path bin_dir = work_root / "bin_icons";
+        auto bres = lessmsi::MsiExtractor::extract_binary_and_icons(nunit_db, lessmsi::utf8_from_fs_path(bin_dir));
+        check(bres.success && bres.files_extracted > 0,
+              "v3.1 #20: Direct Binary & Icon stream extraction (" + std::to_string(bres.files_extracted) + " streams)");
+        remove_tree_force(bin_dir);
+    }
+
+    // 3. msiexec /a directory layout (#290)
+    {
+        lessmsi::MsiDatabase db;
+        std::string err;
+        db.open(lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "putty-0.68-installer.msi"), err);
+        std::vector<lessmsi::MsiFileEntry> files;
+        bool ok = lessmsi::MsiExtractor::load_files(db, files, err, true);
+        bool has_pf = false;
+        bool has_sourcedir = false;
+        for (const auto& f : files) {
+            if (f.relative_dir.find("Program Files") != std::string::npos) has_pf = true;
+            if (f.relative_dir.find("SourceDir") != std::string::npos) has_sourcedir = true;
+        }
+        check(ok && !files.empty() && has_pf && !has_sourcedir,
+              "v3.1 #290: msiexec /a layout expands Program Files and removes SourceDir");
+    }
+
+    // 4. Security & CustomAction Audit (#2) + Diff + Verify Integrity + Parallel Threads + Transform (.msp/.mst)
+    {
+        lessmsi::MsiDatabase db_py, db_putty;
+        std::string err;
+        db_py.open(lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "python-2.7.3.msi"), err);
+        db_putty.open(lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "putty-0.68-installer.msi"), err);
+
+        auto audit_rep = lessmsi::MsiInspector::audit(db_py);
+        std::string audit_json = audit_rep.to_json();
+        check(audit_rep.directory_graph_valid && audit_rep.custom_action_count > 0 &&
+              audit_json.find("\"custom_actions\"") != std::string::npos,
+              "v3.1 #2: Security & CustomAction audit (" + std::to_string(audit_rep.custom_action_count) + " actions)");
+
+        auto diff_rep = lessmsi::MsiInspector::diff(db_putty, db_py, false);
+        check(!diff_rep.files.empty() && !diff_rep.properties.empty() &&
+              diff_rep.to_json().find("\"files\"") != std::string::npos,
+              "v3.1: MSI Diff detects file & property differences");
+
+        auto vr = lessmsi::MsiExtractor::verify_integrity(db_putty, 2);
+        check(vr.success && vr.files_checked == 10 && vr.files_failed == 0 && !vr.files[0].sha256.empty(),
+              "v3.1: In-memory integrity verification + SHA-256 (putty: " + std::to_string(vr.files_checked) + " files)");
+
+        // Multi-threaded parallel folder decompression on AppleMobileDeviceSupport64.msi
+        fs::path mt_dir = work_root / "mt_extract";
+        lessmsi::ExtractionOptions mtopts;
+        mtopts.mode = lessmsi::ExtractionMode::Overwrite;
+        mtopts.num_threads = 4;
+        auto mt_res = lessmsi::MsiExtractor::extract_file(
+            lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "AppleMobileDeviceSupport64.msi"),
+            lessmsi::utf8_from_fs_path(mt_dir), mtopts);
+        check(mt_res.success && mt_res.files_extracted >= 360,
+              "v3.1: Multi-threaded (4 threads) streaming CAB extraction (" + std::to_string(mt_res.files_extracted) + " files)");
+        remove_tree_force(mt_dir);
+
+        // Transform inspection on .msp patch
+        lessmsi::MsiDatabase db_msp;
+        db_msp.open(lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "msxml5.msp"), err);
+        auto mst_rep = lessmsi::MsiInspector::inspect_transforms(db_msp);
+        check(!mst_rep.transforms.empty() && mst_rep.to_json().find("\"transforms\"") != std::string::npos,
+              "v3.1: MSP/MST transform inspection (" + std::to_string(mst_rep.transforms.size()) + " transforms)");
+    }
+
+    // 5. Pure C++ MSZIP CAB Writer round-trip
+    {
+        std::vector<lessmsi::CabWriteFile> wfiles(2);
+        wfiles[0].filename = "hello.txt";
+        std::string payload0 = "Hello LessMSI 3.1.0! ";
+        for (int i = 0; i < 6; ++i) payload0 += payload0; // repetitive text to exercise LZ77 matches
+        wfiles[0].data.assign(payload0.begin(), payload0.end());
+
+        wfiles[1].filename = "binary.bin";
+        wfiles[1].data.resize(40000); // > 32768 bytes => spans 2 CFDATA blocks!
+        for (size_t i = 0; i < wfiles[1].data.size(); ++i) {
+            wfiles[1].data[i] = static_cast<uint8_t>((i * 37 + (i >> 5)) & 0xFF);
+        }
+
+        std::vector<uint8_t> cab_bytes;
+        std::string err;
+        bool built = lessmsi::MsiEditor::build_cab(wfiles, true, cab_bytes, err);
+        lessmsi::CabVolumeInput vol{"test.cab", cab_bytes};
+        lessmsi::CabArchive arch;
+        bool opened = built && arch.open_volumes({&vol}, err);
+        std::map<std::string, std::vector<uint8_t>> decoded;
+        bool extracted = opened && arch.extract_files(
+            [](const lessmsi::CabFileEntry&) { return true; },
+            [&](const lessmsi::CabFileEntry& ce, const uint8_t* p, size_t sz) {
+                decoded[ce.filename].assign(p, p + sz);
+                return true;
+            }, err, 1);
+        check(extracted && decoded["hello.txt"] == wfiles[0].data && decoded["binary.bin"] == wfiles[1].data,
+              "v3.1: Pure C++ MSZIP CAB writer round-trip (LZ77 + multi-block)", err);
+    }
+
+    // 6. MSI Editing & Repacking round-trips: set-prop, patch-uac (#2), replace-file (#110), recompress (#151)
+    {
+        std::string putty_in = lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "putty-0.68-installer.msi");
+        std::string py_in    = lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "python-2.7.3.msi");
+        std::string err;
+
+        // set-prop
+        std::string prop_out = lessmsi::utf8_from_fs_path(work_root / "putty_prop.msi");
+        bool sp_ok = lessmsi::MsiEditor::set_property(putty_in, prop_out, "ProductVersion", "9.9.9", err);
+        lessmsi::MsiDatabase db_sp;
+        std::string new_ver;
+        bool sp_ver = sp_ok && db_sp.open(prop_out, err) && db_sp.get_version(new_ver) && new_ver == "9.9.9";
+        check(sp_ver, "v3.1: set-prop round-trip rewrites CFBF & updates ProductVersion to 9.9.9", err);
+
+        // patch-uac (#2)
+        std::string uac_out = lessmsi::utf8_from_fs_path(work_root / "py_uac.msi");
+        int patched = 0;
+        bool uac_ok = lessmsi::MsiEditor::patch_no_impersonate(py_in, uac_out, patched, err);
+        lessmsi::MsiDatabase db_uac;
+        bool uac_clean = uac_ok && db_uac.open(uac_out, err) &&
+                         lessmsi::MsiInspector::audit(db_uac).elevated_action_count == 0;
+        check(uac_clean, "v3.1 #2: patch-uac clears NoImpersonate (" + std::to_string(patched) + " actions patched)", err);
+
+        // replace-file (#110)
+        std::string rep_src = lessmsi::utf8_from_fs_path(work_root / "new_readme.txt");
+        std::string new_txt = "Replaced by LessMSI 3.1.0 Native C/C++ Editor!\n";
+        lessmsi::write_file_long(rep_src, reinterpret_cast<const uint8_t*>(new_txt.data()), new_txt.size(), 0, 0, 0, err);
+        std::string rep_msi = lessmsi::utf8_from_fs_path(work_root / "putty_replaced.msi");
+        bool rep_ok = lessmsi::MsiEditor::replace_file(putty_in, rep_msi, "README.txt", rep_src, err);
+        fs::path rep_ext = work_root / "putty_rep_out";
+        auto rep_res = lessmsi::MsiExtractor::extract_file(rep_msi, lessmsi::utf8_from_fs_path(rep_ext));
+        std::vector<uint8_t> got_readme;
+        bool got_ok = rep_ok && rep_res.success &&
+                      lessmsi::read_entire_file_long(
+                          lessmsi::utf8_from_fs_path(rep_ext / "SourceDir" / "PFiles" / "PuTTY" / "README.txt"),
+                          got_readme, err) &&
+                      std::string(got_readme.begin(), got_readme.end()) == new_txt;
+        check(got_ok, "v3.1 #110: replace-file round-trip replaces README.txt inside embedded CAB", err);
+        remove_tree_force(rep_ext);
+
+        // recompress (#151)
+        std::string rec_msi = lessmsi::utf8_from_fs_path(work_root / "putty_recomp.msi");
+        uint64_t old_sz = 0, new_sz = 0;
+        bool rec_ok = lessmsi::MsiEditor::recompress(putty_in, rec_msi, old_sz, new_sz, err);
+        lessmsi::MsiDatabase db_rec;
+        auto rec_vr = (rec_ok && db_rec.open(rec_msi, err))
+                          ? lessmsi::MsiExtractor::verify_integrity(db_rec, 1)
+                          : lessmsi::VerifyResult{};
+        check(rec_ok && rec_vr.success && rec_vr.files_checked == 10,
+              "v3.1 #151: recompress round-trip verified (" + std::to_string(old_sz) + " -> " + std::to_string(new_sz) + " bytes)", err);
+    }
+
+    // 7. C ABI Shared/Static Library interface (#69)
+    {
+        char err_buf[256]{};
+        lessmsi_db_t* h = lessmsi_open(
+            lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "NUnit-2.5.2.9222.msi").c_str(),
+            err_buf, sizeof(err_buf));
+        char* ver = h ? lessmsi_get_package_version_alloc(h) : nullptr;
+        char* fjson = h ? lessmsi_list_files_json_alloc(h, 0) : nullptr;
+        char* ajson = h ? lessmsi_audit_json_alloc(h) : nullptr;
+        bool c_ok = (std::string(lessmsi_version()) == LESSMSI_VERSION_STRING) &&
+                    h != nullptr && ver != nullptr && std::string(ver) == "2.5.2.9222" &&
+                    fjson != nullptr && std::string(fjson).find("NUnit") != std::string::npos &&
+                    ajson != nullptr && std::string(ajson).find("custom_actions") != std::string::npos;
+        lessmsi_free_string(ver);
+        lessmsi_free_string(fjson);
+        lessmsi_free_string(ajson);
+        lessmsi_close(h);
+        check(c_ok, "v3.1 #69: C ABI (lessmsi_c.h) open, version, JSON files, audit", err_buf);
+    }
+}
+
 } // namespace
 
 int main() try {
@@ -385,7 +592,6 @@ int main() try {
     }
 
     // Flat overwrite (xfo) & flat rename (xfr) on NUnit:
-    // Verify exact file count and exact filename set (duplicate basename overwrite/suffix order depends on traversal order)
     {
         lessmsi::ExtractionOptions opts;
         opts.mode = lessmsi::ExtractionMode::OverwriteFlat;
@@ -430,6 +636,9 @@ int main() try {
 
     // Unit & regression tests for upstream GitHub issues
     test_unit_issue_fixes(fixtures, work_root);
+
+    // Full v3.1.0 feature suite
+    test_v31_features(fixtures, work_root);
 
     remove_tree_force(work_root);
 

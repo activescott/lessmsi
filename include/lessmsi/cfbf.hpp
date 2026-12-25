@@ -61,6 +61,8 @@ public:
     std::vector<const CfbfEntry*> list_substorages() const;
     // List all child streams across the whole file (including substorages, useful for .msp)
     std::vector<const CfbfEntry*> list_all_streams() const;
+    // List direct children of a specific storage ID (e.g. an embedded .mst transform inside .msp)
+    std::vector<const CfbfEntry*> list_children_of(int32_t parent_id) const;
 
     // Read stream bytes into out buffer
     bool read_stream(const CfbfEntry& entry, std::vector<uint8_t>& out, std::string& error) const;
@@ -68,8 +70,12 @@ public:
     // Parse \x05SummaryInformation stream if present
     bool read_summary_info(SummaryInfo& info, std::string& error) const;
 
+    // Raw Root Entry 16-byte CLSID (preserved when rewriting MSI/MSM/MSP)
+    const uint8_t* root_clsid() const { return root_clsid_; }
+
     // MSI 6-bit Base64 stream name decoder/encoder
     static std::string decode_msi_name(const std::u16string& raw, bool& is_table);
+    static std::u16string encode_msi_name(const std::string& name, bool is_table);
 
 private:
     bool parse(std::string& error);
@@ -80,6 +86,7 @@ private:
     void assign_parents_recursive(uint32_t node_id, int32_t parent_id, std::vector<bool>& visited);
 
     std::vector<uint8_t> data_;
+    uint8_t root_clsid_[16]{};
     uint16_t major_version_ = 3;
     uint32_t sector_size_ = 512;
     uint32_t mini_sector_size_ = 64;

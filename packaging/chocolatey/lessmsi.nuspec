@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>lessmsi</id>
+    <version>3.1.0</version>
+    <title>LessMSI (Native C/C++ Edition)</title>
+    <authors>Scott Willeke, LessMSI Contributors</authors>
+    <projectUrl>https://github.com/testednation/lessmsi</projectUrl>
+    <licenseUrl>https://github.com/testednation/lessmsi/blob/master/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/testednation/lessmsi</projectSourceUrl>
+    <bugTrackerUrl>https://github.com/testednation/lessmsi/issues</bugTrackerUrl>
+    <tags>msi installer extract cab audit diff native cpp</tags>
+    <summary>Native zero-dependency C/C++ utility to inspect, audit, diff, extract, and edit Windows Installer (.msi/.msm/.msp) files.</summary>
+    <description>LessMSI 3.1.0 is a standalone native C/C++ CLI, C ABI library, and Win32 GUI for inspecting, security-auditing, diffing, verifying, extracting, and editing Windows Installer (.msi, .msm, .msp, .mst) packages with zero .NET Framework dependency.</description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

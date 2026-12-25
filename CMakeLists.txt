@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(lessmsi VERSION 3.0.0 LANGUAGES C CXX)
+project(lessmsi VERSION 3.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -7,6 +7,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(LESSMSI_BUILD_TESTS "Build automated test suite" ON)
 option(LESSMSI_BUILD_GUI "Build native Win32 GUI (Windows only)" ON)
+option(LESSMSI_BUILD_SHARED "Build C ABI shared library (liblessmsi / lessmsi.dll)" ON)
+
+find_package(Threads REQUIRED)
 
 # Zero-dependency static runtime linkage on Windows (single portable EXE, fixes #225, #139, #83)
 if(MINGW)
@@ -17,18 +20,25 @@ elseif(MSVC)
     add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0601 _CRT_SECURE_NO_WARNINGS)
 endif()
 
-# Core cross-platform C/C++ library (zero external DLL dependencies)
-add_library(lessmsi_core STATIC
+set(LESSMSI_CORE_SOURCES
     src/core/utf_util.cpp
+    src/core/hash_json.cpp
     src/core/cfbf.cpp
     src/core/msi_db.cpp
     src/core/cab_reader.cpp
     src/core/msi_extractor.cpp
+    src/core/msi_inspector.cpp
+    src/core/msi_editor.cpp
+    src/core/lessmsi_c.cpp
 )
 
+# Core cross-platform C/C++ static library (zero external DLL dependencies)
+add_library(lessmsi_core STATIC ${LESSMSI_CORE_SOURCES})
+set_target_properties(lessmsi_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(lessmsi_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
+target_link_libraries(lessmsi_core PUBLIC Threads::Threads)
 
 if(MSVC)
     target_compile_options(lessmsi_core PRIVATE /W4 /utf-8)
@@ -36,7 +46,22 @@ else()
     target_compile_options(lessmsi_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-# CLI executable (cross-platform: Linux, Windows, macOS)
+# C ABI Shared Library (liblessmsi.so / liblessmsi.dylib / lessmsi.dll) for FFI (#69)
+if(LESSMSI_BUILD_SHARED)
+    add_library(lessmsi_shared SHARED src/core/lessmsi_c.cpp)
+    set_target_properties(lessmsi_shared PROPERTIES
+        OUTPUT_NAME "lessmsi"
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR}
+    )
+    if(WIN32)
+        set_target_properties(lessmsi_shared PROPERTIES PREFIX "")
+    endif()
+    target_compile_definitions(lessmsi_shared PRIVATE LESSMSI_BUILD_SHARED=1)
+    target_link_libraries(lessmsi_shared PRIVATE lessmsi_core)
+endif()
+
+# CLI executable (cross-platform: Linux, macOS, Windows)
 add_executable(lessmsi
     src/cli/main.cpp
     $<$<BOOL:${WIN32}>:resources/lessmsi_cli.rc>

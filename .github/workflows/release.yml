@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v3.0.0)'
+        description: 'Release tag (e.g. v3.1.0)'
         required: true
-        default: 'v3.0.0'
+        default: 'v3.1.0'
 
 permissions:
   contents: write
@@ -28,16 +28,46 @@ jobs:
           cmake --build build-linux -j
           ctest --test-dir build-linux --output-on-failure
           strip build-linux/lessmsi
+          strip --strip-unneeded build-linux/liblessmsi.so.*
       - name: Package Linux tarball
         run: |
           VER="${GITHUB_REF_NAME#v}"
           if [ -n "${{ inputs.tag }}" ]; then VER="${{ inputs.tag }}"; VER="${VER#v}"; fi
-          mkdir -p artifacts stage-linux
-          cp build-linux/lessmsi LICENSE README.md stage-linux/
+          mkdir -p artifacts stage-linux/include/lessmsi
+          cp -P build-linux/lessmsi build-linux/liblessmsi.so* LICENSE README.md stage-linux/
+          cp include/lessmsi/lessmsi_c.h stage-linux/include/lessmsi/
           tar -czf "artifacts/lessmsi-${VER}-linux-x86_64.tar.gz" -C stage-linux .
       - uses: actions/upload-artifact@v4
         with:
           name: linux-artifacts
+          path: artifacts/*
+
+  build-macos:
+    name: Build macOS Universal (arm64 + x86_64)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build & Test macOS Universal
+        run: |
+          cmake -S . -B build-macos \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build-macos -j
+          ctest --test-dir build-macos --output-on-failure
+          strip build-macos/lessmsi
+          strip -x build-macos/liblessmsi.*.dylib
+      - name: Package macOS Universal tarball
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          if [ -n "${{ inputs.tag }}" ]; then VER="${{ inputs.tag }}"; VER="${VER#v}"; fi
+          mkdir -p artifacts stage-macos/include/lessmsi
+          cp -P build-macos/lessmsi build-macos/liblessmsi*.dylib LICENSE README.md stage-macos/
+          cp include/lessmsi/lessmsi_c.h stage-macos/include/lessmsi/
+          tar -czf "artifacts/lessmsi-${VER}-macos-universal.tar.gz" -C stage-macos .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
           path: artifacts/*
 
   build-windows:
@@ -60,15 +90,20 @@ jobs:
         run: |
           $tag = if ("${{ inputs.tag }}" -ne "") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
           $ver = $tag.TrimStart('v')
-          New-Item -ItemType Directory -Force -Path artifacts, dist/staging, stage-x64, stage-x86 | Out-Null
+          New-Item -ItemType Directory -Force -Path artifacts, dist/staging, stage-x64/include/lessmsi, stage-x86/include/lessmsi, stage-x64/win11-context-menu, stage-x86/win11-context-menu | Out-Null
 
-          Copy-Item build-x64/Release/lessmsi.exe, build-x64/Release/lessmsi-gui.exe, build-x64/Release/AddWindowsExplorerShortcut.exe, LICENSE, README.md stage-x64/
-          Copy-Item build-x86/Release/lessmsi.exe, build-x86/Release/lessmsi-gui.exe, build-x86/Release/AddWindowsExplorerShortcut.exe, LICENSE, README.md stage-x86/
+          Copy-Item build-x64/Release/lessmsi.exe, build-x64/Release/lessmsi-gui.exe, build-x64/Release/AddWindowsExplorerShortcut.exe, build-x64/Release/lessmsi.dll, LICENSE, README.md stage-x64/
+          Copy-Item include/lessmsi/lessmsi_c.h stage-x64/include/lessmsi/
+          Copy-Item packaging/win11-context-menu/* stage-x64/win11-context-menu/
+
+          Copy-Item build-x86/Release/lessmsi.exe, build-x86/Release/lessmsi-gui.exe, build-x86/Release/AddWindowsExplorerShortcut.exe, build-x86/Release/lessmsi.dll, LICENSE, README.md stage-x86/
+          Copy-Item include/lessmsi/lessmsi_c.h stage-x86/include/lessmsi/
+          Copy-Item packaging/win11-context-menu/* stage-x86/win11-context-menu/
 
           Compress-Archive -Path stage-x64/* -DestinationPath "artifacts/lessmsi-$ver-win64-portable.zip" -Force
           Compress-Archive -Path stage-x86/* -DestinationPath "artifacts/lessmsi-$ver-win32-portable.zip" -Force
 
-          Copy-Item stage-x64/* dist/staging/
+          Copy-Item -Recurse -Force stage-x64/* dist/staging/
           $iscc = Get-Command iscc -ErrorAction SilentlyContinue
           if (-not $iscc -and (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
             $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -84,7 +119,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [build-linux, build-windows]
+    needs: [build-linux, build-macos, build-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -103,7 +138,14 @@ jobs:
           TAG="${{ inputs.tag }}"
           if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
           VER="${TAG#v}"
-          NOTES="LessMSI ${VER} — Native C/C++ Edition (zero external runtime dependencies, standalone Linux CLI, Windows x64/x86 CLI + Win32 Dark Mode GUI + Inno Setup Installer).
+          NOTES="LessMSI ${VER} — Native C/C++ Edition (zero external runtime dependencies: Windows x64/x86 CLI + Win32 GUI + C ABI DLL + Inno Setup Installer, macOS Universal arm64/x86_64 CLI + dylib, Linux x86_64 CLI + shared library).
+
+          ### Highlights in ${VER}
+          - **Inspection, Diff & Security Audit**: \`ls --json\`, \`reg\` (.reg export), \`dump-tables\` (CSV/JSON), \`xb\` (Binary & Icon streams), \`test\` (in-memory CAB + SHA-256 + MsiFileHash verification), \`audit\` (CustomAction/SYSTEM/NoImpersonate & script extraction), \`diff\` (package comparison), \`mst\` (.mst/.msp transform inspector).
+          - **MSI Editing & Repacking**: Pure C++ CFBF v3 writer & MSZIP CAB compressor powering \`patch-uac\`, \`set-prop\`, \`replace-file\`, and \`recompress\`.
+          - **Engine Upgrades**: Pure C++ Quantum CAB decompressor, low-memory streaming extraction, multi-threaded parallel folder decompression (\`--threads\`), \`--layout=msiexec\`, \`--recursive\` nested MSI/CAB extraction, and \`--batch\` mode.
+          - **Upgraded Native Win32 GUI**: Split-pane directory tree, column sorting, inline text/hex stream preview, Security Audit tab, Tools menu, and multi-file drag-and-drop.
+          - **Cross-Platform & Ecosystem**: macOS Universal builds, C ABI shared library (\`liblessmsi\` / \`lessmsi.dll\` + \`lessmsi_c.h\`), Windows 11 sparse MSIX context menu, and Winget / Scoop / Chocolatey / Homebrew manifests.
 
           ### SHA-256 Checksums
           \`\`\`

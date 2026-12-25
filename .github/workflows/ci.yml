@@ -9,7 +9,7 @@ on:
 
 jobs:
   linux-native:
-    name: Linux Native (GCC + Fixture Tests)
+    name: Linux Native (GCC + Fixture Tests + C ABI)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +21,38 @@ jobs:
           cmake --build build-linux -j
       - name: Run full MSI/MSM/MSP test suite
         run: ctest --test-dir build-linux --output-on-failure --verbose
+      - name: C ABI shared library smoke test
+        run: |
+          python3 -c '
+          import ctypes
+          lib = ctypes.CDLL("./build-linux/liblessmsi.so")
+          lib.lessmsi_version.restype = ctypes.c_char_p
+          v = lib.lessmsi_version().decode()
+          print("liblessmsi.so version:", v)
+          assert v.startswith("3.")
+          '
+
+  macos-native:
+    name: macOS Native (Clang + Fixture Tests + C ABI)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build-macos -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-macos -j
+      - name: Run full MSI/MSM/MSP test suite
+        run: ctest --test-dir build-macos --output-on-failure --verbose
+      - name: C ABI dylib smoke test
+        run: |
+          python3 -c '
+          import ctypes
+          lib = ctypes.CDLL("./build-macos/liblessmsi.dylib")
+          lib.lessmsi_version.restype = ctypes.c_char_p
+          v = lib.lessmsi_version().decode()
+          print("liblessmsi.dylib version:", v)
+          assert v.startswith("3.")
+          '
 
   mingw-cross-audit:
     name: Windows Cross-Compile (MinGW x64/x86 + Zero-Dep PE Audit)
@@ -35,24 +67,24 @@ jobs:
           cmake --build build-win64 -j
           cmake -S . -B build-win32 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-i686.cmake -DLESSMSI_BUILD_TESTS=OFF
           cmake --build build-win32 -j
-      - name: Zero-Dependency PE Import Table Audit
+      - name: Zero-Dependency PE Import Table Audit (EXE + DLL)
         run: |
           set -euo pipefail
-          for exe in build-win64/*.exe; do
-            echo "Auditing $exe"
-            imports=$(x86_64-w64-mingw32-objdump -p "$exe" | grep "DLL Name:" || true)
+          for bin in build-win64/*.exe build-win64/*.dll; do
+            echo "Auditing $bin"
+            imports=$(x86_64-w64-mingw32-objdump -p "$bin" | grep "DLL Name:" || true)
             echo "$imports"
             if echo "$imports" | grep -Eqi "(libgcc|libstdc\+\+|libwinpthread|msi\.dll|mspack)"; then
-              echo "ERROR: Forbidden runtime DLL dependency found in $exe"
+              echo "ERROR: Forbidden runtime DLL dependency found in $bin"
               exit 1
             fi
           done
-          for exe in build-win32/*.exe; do
-            echo "Auditing $exe"
-            imports=$(i686-w64-mingw32-objdump -p "$exe" | grep "DLL Name:" || true)
+          for bin in build-win32/*.exe build-win32/*.dll; do
+            echo "Auditing $bin"
+            imports=$(i686-w64-mingw32-objdump -p "$bin" | grep "DLL Name:" || true)
             echo "$imports"
             if echo "$imports" | grep -Eqi "(libgcc|libstdc\+\+|libwinpthread|msi\.dll|mspack)"; then
-              echo "ERROR: Forbidden runtime DLL dependency found in $exe"
+              echo "ERROR: Forbidden runtime DLL dependency found in $bin"
               exit 1
             fi
           done
@@ -71,3 +103,10 @@ jobs:
           cmake --build build-msvc --config Release --parallel
       - name: Run full MSI/MSM/MSP test suite
         run: ctest --test-dir build-msvc -C Release --output-on-failure --verbose
+      - name: Verify shared library output
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "build-msvc/Release/lessmsi.dll")) {
+            Write-Error "lessmsi.dll was not generated!"
+            exit 1
+          }

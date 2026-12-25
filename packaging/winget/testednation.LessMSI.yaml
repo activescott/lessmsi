@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
+PackageIdentifier: testednation.LessMSI
+PackageVersion: 3.1.0
+PackageLocale: en-US
+Publisher: LessMSI Project
+PublisherUrl: https://github.com/testednation/lessmsi
+PublisherSupportUrl: https://github.com/testednation/lessmsi/issues
+PackageName: LessMSI
+PackageUrl: https://github.com/testednation/lessmsi
+License: MIT
+LicenseUrl: https://github.com/testednation/lessmsi/blob/master/LICENSE
+ShortDescription: Native C/C++ utility to view, audit, diff, extract, and edit Windows Installer (.msi/.msm/.msp) packages
+Description: >-
+  LessMSI (Native C/C++ Edition) is a zero-dependency cross-platform CLI, C ABI library, and native Win32 GUI
+  for inspecting, auditing, diffing, verifying, extracting, and editing Windows Installer (.msi, .msm, .msp, .mst) files.
+Tags:
+  - msi
+  - installer
+  - extract
+  - cab
+  - reverse-engineering
+  - security-audit
+InstallerType: inno
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/testednation/lessmsi/releases/download/v3.1.0/lessmsi-3.1.0-setup.exe
+    InstallerSha256: REPLACE_WITH_SETUP_EXE_SHA256
+ManifestType: singleton
+ManifestVersion: 1.6.0

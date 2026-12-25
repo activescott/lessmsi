@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap10 desktop desktop4 desktop5 rescap">
+
+  <Identity
+    Name="testednation.LessMSI.ShellExtension"
+    Publisher="CN=LessMSI"
+    Version="3.1.0.0"
+    ProcessorArchitecture="neutral" />
+
+  <Properties>
+    <DisplayName>LessMSI Shell Integration</DisplayName>
+    <PublisherDisplayName>LessMSI Project</PublisherDisplayName>
+    <Logo>LessmsiIcon.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application
+      Id="LessMSI"
+      Executable="lessmsi-gui.exe"
+      uap10:TrustLevel="mediumIL"
+      uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements
+        DisplayName="LessMSI"
+        Description="Inspect, audit, extract, and edit Windows Installer (.msi/.msm/.msp) packages"
+        BackgroundColor="transparent"
+        Square150x150Logo="LessmsiIcon.png"
+        Square44x44Logo="LessmsiIcon.png"
+        AppListEntry="none" />
+
+      <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="lessmsi.msi">
+            <uap:DisplayName>Windows Installer Package</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.msi</uap:FileType>
+              <uap:FileType>.msm</uap:FileType>
+              <uap:FileType>.msp</uap:FileType>
+              <uap:FileType>.mst</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type=".msi">
+              <desktop5:Verb Id="LessMSIExtract" Clsid="8D9E2A64-5B1F-4C77-9E3A-1F4C0B7A2D15" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".msm">
+              <desktop5:Verb Id="LessMSIExtract" Clsid="8D9E2A64-5B1F-4C77-9E3A-1F4C0B7A2D15" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".msp">
+              <desktop5:Verb Id="LessMSIExtract" Clsid="8D9E2A64-5B1F-4C77-9E3A-1F4C0B7A2D15" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
