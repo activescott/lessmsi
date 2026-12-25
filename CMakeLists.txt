@@ -1,23 +1,30 @@
 cmake_minimum_required(VERSION 3.16)
-project(lessmsi VERSION 3.1.0 LANGUAGES C CXX)
+project(lessmsi VERSION 3.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(LESSMSI_BUILD_TESTS "Build automated test suite" ON)
-option(LESSMSI_BUILD_GUI "Build native Win32 GUI (Windows only)" ON)
+option(LESSMSI_BUILD_GUI "Build native Win32 GUI & Shell Namespace Extension (Windows only)" ON)
 option(LESSMSI_BUILD_SHARED "Build C ABI shared library (liblessmsi / lessmsi.dll)" ON)
 
 find_package(Threads REQUIRED)
 
-# Zero-dependency static runtime linkage on Windows (single portable EXE, fixes #225, #139, #83)
-if(MINGW)
-    add_link_options(-static -static-libgcc -static-libstdc++)
-    add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0601)
-elseif(MSVC)
+# Global UTF-8 source & execution charset across ALL targets (prevents MSVC CP1252 mojibake)
+if(MSVC)
+    add_compile_options(/utf-8)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0601 _CRT_SECURE_NO_WARNINGS)
+else()
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        add_compile_options(-finput-charset=UTF-8 -fexec-charset=UTF-8)
+    endif()
+    if(MINGW)
+        # Zero-dependency static runtime linkage on Windows (fixes #225, #139, #83)
+        add_link_options(-static -static-libgcc -static-libstdc++)
+        add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0601)
+    endif()
 endif()
 
 set(LESSMSI_CORE_SOURCES
@@ -29,6 +36,7 @@ set(LESSMSI_CORE_SOURCES
     src/core/msi_extractor.cpp
     src/core/msi_inspector.cpp
     src/core/msi_editor.cpp
+    src/core/nse_core.cpp
     src/core/lessmsi_c.cpp
 )
 
@@ -41,7 +49,7 @@ target_include_directories(lessmsi_core PUBLIC
 target_link_libraries(lessmsi_core PUBLIC Threads::Threads)
 
 if(MSVC)
-    target_compile_options(lessmsi_core PRIVATE /W4 /utf-8)
+    target_compile_options(lessmsi_core PRIVATE /W4)
 else()
     target_compile_options(lessmsi_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
@@ -74,7 +82,7 @@ if(MSVC)
     target_link_options(lessmsi PRIVATE /MANIFEST:NO)
 endif()
 
-# Native Win32 GUI + Explorer Shortcut Helper (Windows targets only)
+# Native Win32 GUI, Explorer Helper & Windows Shell Namespace Extension (Windows targets only)
 if(WIN32 AND LESSMSI_BUILD_GUI)
     add_executable(lessmsi-gui WIN32
         src/gui/main_gui.cpp
@@ -110,6 +118,31 @@ if(WIN32 AND LESSMSI_BUILD_GUI)
     )
     if(MINGW)
         target_link_options(AddWindowsExplorerShortcut PRIVATE -municode)
+    endif()
+
+    # Windows Explorer Shell Namespace Extension DLL (browse .msi/.msm/.msp as virtual folders)
+    add_library(lessmsi-nse SHARED
+        src/nse/lessmsi_nse.cpp
+        src/nse/lessmsi_nse.def
+        resources/lessmsi_nse.rc
+    )
+    set_target_properties(lessmsi-nse PROPERTIES
+        OUTPUT_NAME "lessmsi-nse"
+        PREFIX ""
+    )
+    target_link_libraries(lessmsi-nse PRIVATE
+        lessmsi_core
+        ole32
+        oleaut32
+        shell32
+        shlwapi
+        uuid
+        advapi32
+        user32
+        gdi32
+    )
+    if(MINGW)
+        target_link_options(lessmsi-nse PRIVATE -Wl,--kill-at -Wl,--enable-stdcall-fixup)
     endif()
 endif()
 

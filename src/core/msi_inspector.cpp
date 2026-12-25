@@ -394,7 +394,7 @@ std::string AuditReport::to_text() const {
       << "Digital Signature: " << (has_digital_signature ? "Present" : "None")
       << " (Certs: " << digital_cert_count << ")\n"
       << "MsiFileHash rows:  " << file_hash_count << "\n"
-      << "Directory Graph:   " << (directory_graph_valid ? "OK" : ("INVALID — " + directory_graph_error)) << "\n"
+      << "Directory Graph:   " << (directory_graph_valid ? "OK" : ("INVALID - " + directory_graph_error)) << "\n"
       << "CustomActions:     " << custom_action_count
       << " (NoImpersonate/SYSTEM: " << elevated_action_count
       << ", Scripts: " << script_action_count << ")\n";

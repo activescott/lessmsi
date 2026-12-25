@@ -6,6 +6,7 @@
 #include <lessmsi/msi_editor.hpp>
 #include <lessmsi/msi_extractor.hpp>
 #include <lessmsi/msi_inspector.hpp>
+#include <lessmsi/nse_core.hpp>
 #include <lessmsi/utf_util.hpp>
 #include <lessmsi/version.hpp>
 
@@ -555,6 +556,84 @@ void test_v31_features(const fs::path& fixtures, const fs::path& work_root) {
     }
 }
 
+void test_v32_features(const fs::path& fixtures, const fs::path& work_root) {
+    // 1. Mojibake regression test: valid UTF-8 with codepage 0 must stay UTF-8 on Windows & POSIX
+    {
+        const uint8_t utf8_emdash[] = {'P', 'r', 'e', 'f', 's', ' ', 0xE2, 0x80, 0x94, ' ', 'C', 'a', 'f', 0xC3, 0xA9};
+        std::string decoded = lessmsi::codepage_to_utf8(utf8_emdash, sizeof(utf8_emdash), 0);
+        std::string expected(reinterpret_cast<const char*>(utf8_emdash), sizeof(utf8_emdash));
+        check(decoded == expected,
+              "v3.2: Codepage-0 valid UTF-8 preserved without CP1252 mojibake");
+    }
+
+    // 2. Shell Namespace Extension PIDL binary codec round-trip (including Unicode & corrupt rejection)
+    {
+        lessmsi::NsePidlItem in;
+        in.kind = lessmsi::NseItemKind::MsiFile;
+        in.size = 713592;
+        in.dos_date = 0x4891;
+        in.dos_time = 0x5210;
+        in.name = "Fran\xC3\xA7" "ais_putty.exe";
+        in.extra_key = "PuTTY_File";
+
+        auto blob = lessmsi::encode_nse_pidl_payload(in);
+        lessmsi::NsePidlItem out;
+        bool dec_ok = lessmsi::decode_nse_pidl_payload(blob.data(), blob.size(), out);
+        bool match = dec_ok && out.kind == in.kind && out.size == in.size &&
+                     out.dos_date == in.dos_date && out.dos_time == in.dos_time &&
+                     out.name == in.name && out.extra_key == in.extra_key;
+
+        lessmsi::NsePidlItem bad;
+        bool rejects_trunc = !lessmsi::decode_nse_pidl_payload(blob.data(), 10, bad);
+        check(match && rejects_trunc,
+              "v3.2 NSE: Binary PIDL codec round-trip (Unicode + bounds check)");
+    }
+
+    // 3. Shell Namespace virtual filesystem browsing, virtual metadata files, and on-demand CAB read
+    {
+        std::string putty_path = lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "putty-0.68-installer.msi");
+        std::string err;
+        auto view = lessmsi::get_cached_nse_package(putty_path, false, err);
+        bool opened = (view != nullptr);
+        auto root_children = opened ? view->list_children("") : std::vector<lessmsi::NseEntry>{};
+        bool has_tables = false, has_streams = false, has_audit = false, has_sourcedir = false;
+        for (const auto& c : root_children) {
+            if (c.name == "_Tables" && c.kind == lessmsi::NseItemKind::Folder) has_tables = true;
+            if (c.name == "_Streams" && c.kind == lessmsi::NseItemKind::Folder) has_streams = true;
+            if (c.name == "_Audit.txt" && c.kind == lessmsi::NseItemKind::VirtualFile) has_audit = true;
+            if (c.name == "SourceDir" && c.kind == lessmsi::NseItemKind::Folder) has_sourcedir = true;
+        }
+        check(opened && has_tables && has_streams && has_audit && has_sourcedir,
+              "v3.2 NSE: Virtual package root exposes SourceDir, _Tables, _Streams, _Audit.txt", err);
+
+        // On-demand single-file read from CAB (putty.exe = 713592 bytes, MZ header)
+        std::vector<uint8_t> exe_bytes;
+        bool read_exe = opened && view->read_entry_data("SourceDir/PFiles/PuTTY/putty.exe", exe_bytes, err);
+        check(read_exe && exe_bytes.size() == 713592 && exe_bytes[0] == 'M' && exe_bytes[1] == 'Z',
+              "v3.2 NSE: On-demand CAB read extracts putty.exe (713592 bytes, MZ header)", err);
+
+        // Virtual table CSV & Audit report generation
+        std::vector<uint8_t> prop_csv, audit_txt;
+        bool read_tbl = opened && view->read_entry_data("_Tables/Property.csv", prop_csv, err);
+        bool read_aud = opened && view->read_entry_data("_Audit.txt", audit_txt, err);
+        std::string prop_str(prop_csv.begin(), prop_csv.end());
+        std::string aud_str(audit_txt.begin(), audit_txt.end());
+        check(read_tbl && prop_str.find("ProductName") != std::string::npos &&
+              read_aud && aud_str.find("LessMSI Security") != std::string::npos,
+              "v3.2 NSE: Virtual _Tables/Property.csv & _Audit.txt generate on demand", err);
+
+        // Virtual folder subtree extraction (like drag-and-drop out of Windows Explorer)
+        fs::path nse_out = work_root / "nse_drop";
+        remove_tree_force(nse_out);
+        bool drop_ok = opened && view->extract_subtree("SourceDir/PFiles/PuTTY", lessmsi::utf8_from_fs_path(nse_out), err);
+        check(drop_ok && fs::exists(nse_out / "PuTTY" / "putty.exe") &&
+              fs::file_size(nse_out / "PuTTY" / "putty.exe") == 713592,
+              "v3.2 NSE: Virtual folder subtree extraction matches Explorer drag-out", err);
+        remove_tree_force(nse_out);
+        lessmsi::clear_nse_package_cache();
+    }
+}
+
 } // namespace
 
 int main() try {
@@ -637,8 +716,9 @@ int main() try {
     // Unit & regression tests for upstream GitHub issues
     test_unit_issue_fixes(fixtures, work_root);
 
-    // Full v3.1.0 feature suite
+    // Full v3.1.0 & v3.2.0 feature suites
     test_v31_features(fixtures, work_root);
+    test_v32_features(fixtures, work_root);
 
     remove_tree_force(work_root);
 

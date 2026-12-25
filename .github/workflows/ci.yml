@@ -103,10 +103,14 @@ jobs:
           cmake --build build-msvc --config Release --parallel
       - name: Run full MSI/MSM/MSP test suite
         run: ctest --test-dir build-msvc -C Release --output-on-failure --verbose
-      - name: Verify shared library output
+      - name: Verify shared libraries & Shell Namespace Extension output
         shell: pwsh
         run: |
           if (-not (Test-Path "build-msvc/Release/lessmsi.dll")) {
             Write-Error "lessmsi.dll was not generated!"
+            exit 1
+          }
+          if (-not (Test-Path "build-msvc/Release/lessmsi-nse.dll")) {
+            Write-Error "lessmsi-nse.dll was not generated!"
             exit 1
           }

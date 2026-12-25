@@ -12,7 +12,7 @@
   <Identity
     Name="testednation.LessMSI.ShellExtension"
     Publisher="CN=LessMSI"
-    Version="3.1.0.0"
+    Version="3.2.0.0"
     ProcessorArchitecture="neutral" />
 
   <Properties>

@@ -503,8 +503,10 @@ bool CfbfReader::read_summary_info(SummaryInfo& info, std::string& error) const 
         uint32_t poff = sec_offset + rd32(buf.data() + sec_offset + 12 + i * 8);
         if (pid == 1 && poff + 6 <= buf.size()) {
             uint32_t vt = rd32(buf.data() + poff);
-            if (vt == 2) { // VT_I2
+            if ((vt == 2 || vt == 18) && poff + 6 <= buf.size()) { // VT_I2 / VT_UI2
                 info.codepage = rd16(buf.data() + poff + 4);
+            } else if (vt == 3 && poff + 8 <= buf.size()) { // VT_I4
+                info.codepage = static_cast<uint16_t>(rd32(buf.data() + poff + 4) & 0xFFFFu);
             }
         }
     }

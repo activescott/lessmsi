@@ -197,6 +197,11 @@ std::string codepage_to_utf8(const uint8_t* data, size_t len, uint16_t codepage)
         return std::string(reinterpret_cast<const char*>(data), len);
     }
 
+    // If codepage is unspecified (0) and the bytes are already valid UTF-8, keep as UTF-8 on all platforms
+    if (codepage == 0 && is_valid_utf8(data, len)) {
+        return std::string(reinterpret_cast<const char*>(data), len);
+    }
+
 #ifdef _WIN32
     UINT cp = (codepage == 0) ? 1252u : static_cast<UINT>(codepage);
     int wlen = MultiByteToWideChar(cp, 0, reinterpret_cast<const char*>(data), static_cast<int>(len), nullptr, 0);
@@ -206,11 +211,6 @@ std::string codepage_to_utf8(const uint8_t* data, size_t len, uint16_t codepage)
         return wstring_to_utf8(ws);
     }
 #endif
-
-    // If bytes are already valid UTF-8 and codepage wasn't specified, keep as UTF-8
-    if (codepage == 0 && is_valid_utf8(data, len)) {
-        return std::string(reinterpret_cast<const char*>(data), len);
-    }
 
     // Default / CP1252 / Latin-1 fallback on POSIX
     std::string out;

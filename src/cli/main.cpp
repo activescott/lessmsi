@@ -62,6 +62,7 @@ void show_help(const std::string& error_msg = "") {
         "\n"
         "Other Commands:\n"
         "  o            Opens <msi_name> in the native Win32 GUI (Windows).\n"
+        "  browse       Opens <msi_name> as a virtual folder inside Windows Explorer (Shell Namespace).\n"
         "  h / --help   Shows this help page.\n"
         "  --version    Prints LessMSI version (" LESSMSI_VERSION_STRING ").\n"
         "\n"
@@ -97,6 +98,30 @@ int launch_gui(const std::string& msi_file) {
 #else
     (void)msi_file;
     std::cerr << "GUI ('lessmsi-gui.exe') is only available on Windows. Use CLI commands on Linux/macOS.\n";
+    return kInvalidOption;
+#endif
+}
+
+int browse_shell_namespace(const std::string& msi_file) {
+    if (msi_file.empty()) {
+        show_help("Usage: lessmsi browse <package.msi>");
+        return kInvalidOption;
+    }
+#ifdef _WIN32
+    wchar_t self_path[MAX_PATH * 4]{};
+    GetModuleFileNameW(nullptr, self_path, MAX_PATH * 4);
+    std::filesystem::path dir = std::filesystem::path(self_path).parent_path();
+    std::filesystem::path nse_dll = dir / L"lessmsi-nse.dll";
+    std::wstring args = L"\"" + nse_dll.wstring() + L"\",BrowsePackageW \"" + lessmsi::utf8_to_wstring(msi_file) + L"\"";
+    HINSTANCE res = ShellExecuteW(nullptr, L"open", L"rundll32.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<intptr_t>(res) <= 32) {
+        std::cerr << "Error: Could not launch Explorer Shell Namespace Extension ("
+                  << lessmsi::utf8_from_fs_path(nse_dll) << ").\n";
+        return kUnexpectedError;
+    }
+    return kSuccess;
+#else
+    std::cerr << "Windows Explorer Shell Namespace browsing is only available on Windows. Use 'lessmsi ls <file.msi>' on Linux/macOS.\n";
     return kInvalidOption;
 #endif
 }
@@ -477,6 +502,7 @@ int main(int argc, char** argv) {
     std::vector<std::string> args;
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
     int wargc = 0;
     LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
     if (wargv) {
@@ -524,6 +550,7 @@ int main(int argc, char** argv) {
     if (cmd == "v")           return run_version(rest);
     if (cmd == "s")           return run_summary(rest);
     if (cmd == "o")           return launch_gui(rest.empty() ? "" : rest[0]);
+    if (cmd == "browse")      return browse_shell_namespace(rest.empty() ? "" : rest[0]);
 
     if (cmd == "patch-uac") {
         if (rest.size() < 2) { show_help("Usage: lessmsi patch-uac <in.msi> <out.msi>"); return kInvalidOption; }

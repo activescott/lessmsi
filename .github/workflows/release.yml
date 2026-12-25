@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v3.1.0)'
+        description: 'Release tag (e.g. v3.2.0)'
         required: true
-        default: 'v3.1.0'
+        default: 'v3.2.0'
 
 permissions:
   contents: write
@@ -92,11 +92,11 @@ jobs:
           $ver = $tag.TrimStart('v')
           New-Item -ItemType Directory -Force -Path artifacts, dist/staging, stage-x64/include/lessmsi, stage-x86/include/lessmsi, stage-x64/win11-context-menu, stage-x86/win11-context-menu | Out-Null
 
-          Copy-Item build-x64/Release/lessmsi.exe, build-x64/Release/lessmsi-gui.exe, build-x64/Release/AddWindowsExplorerShortcut.exe, build-x64/Release/lessmsi.dll, LICENSE, README.md stage-x64/
+          Copy-Item build-x64/Release/lessmsi.exe, build-x64/Release/lessmsi-gui.exe, build-x64/Release/AddWindowsExplorerShortcut.exe, build-x64/Release/lessmsi.dll, build-x64/Release/lessmsi-nse.dll, LICENSE, README.md stage-x64/
           Copy-Item include/lessmsi/lessmsi_c.h stage-x64/include/lessmsi/
           Copy-Item packaging/win11-context-menu/* stage-x64/win11-context-menu/
 
-          Copy-Item build-x86/Release/lessmsi.exe, build-x86/Release/lessmsi-gui.exe, build-x86/Release/AddWindowsExplorerShortcut.exe, build-x86/Release/lessmsi.dll, LICENSE, README.md stage-x86/
+          Copy-Item build-x86/Release/lessmsi.exe, build-x86/Release/lessmsi-gui.exe, build-x86/Release/AddWindowsExplorerShortcut.exe, build-x86/Release/lessmsi.dll, build-x86/Release/lessmsi-nse.dll, LICENSE, README.md stage-x86/
           Copy-Item include/lessmsi/lessmsi_c.h stage-x86/include/lessmsi/
           Copy-Item packaging/win11-context-menu/* stage-x86/win11-context-menu/
 
@@ -139,14 +139,13 @@ jobs:
           TAG="${{ inputs.tag }}"
           if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
           VER="${TAG#v}"
-          NOTES="LessMSI ${VER} — Native C/C++ Edition (zero external runtime dependencies: Windows x64/x86 CLI + Win32 GUI + C ABI DLL + Inno Setup Installer, macOS Universal arm64/x86_64 CLI + dylib, Linux x86_64 CLI + shared library).
+          NOTES="LessMSI ${VER} — Native C/C++ Edition (zero external runtime dependencies: Windows x64/x86 CLI + Modern Win32 GUI + Explorer Shell Namespace Extension DLL + C ABI DLL + Inno Setup Installer, macOS Universal arm64/x86_64 CLI + dylib, Linux x86_64 CLI + shared library).
 
           ### Highlights in ${VER}
-          - **Inspection, Diff & Security Audit**: \`ls --json\`, \`reg\` (.reg export), \`dump-tables\` (CSV/JSON), \`xb\` (Binary & Icon streams), \`test\` (in-memory CAB + SHA-256 + MsiFileHash verification), \`audit\` (CustomAction/SYSTEM/NoImpersonate & script extraction), \`diff\` (package comparison), \`mst\` (.mst/.msp transform inspector).
-          - **MSI Editing & Repacking**: Pure C++ CFBF v3 writer & MSZIP CAB compressor powering \`patch-uac\`, \`set-prop\`, \`replace-file\`, and \`recompress\`.
-          - **Engine Upgrades**: Pure C++ Quantum CAB decompressor, low-memory streaming extraction, multi-threaded parallel folder decompression (\`--threads\`), \`--layout=msiexec\`, \`--recursive\` nested MSI/CAB extraction, and \`--batch\` mode.
-          - **Upgraded Native Win32 GUI**: Split-pane directory tree, column sorting, inline text/hex stream preview, Security Audit tab, Tools menu, and multi-file drag-and-drop.
-          - **Cross-Platform & Ecosystem**: macOS Universal builds, C ABI shared library (\`liblessmsi\` / \`lessmsi.dll\` + \`lessmsi_c.h\`), Windows 11 sparse MSIX context menu, and Winget / Scoop / Chocolatey / Homebrew manifests.
+          - **Windows Explorer Shell Namespace Extension (\`lessmsi-nse.dll\`)**: Browse \`.msi\`, \`.msm\`, and \`.msp\` packages directly inside Windows File Explorer as virtual folders — complete with drag-and-drop / Ctrl+C copy out of Explorer, native file-type icons, hover tooltips, virtual \`_Tables/*.csv\`, \`_Streams/*\`, \`_Registry.reg\`, and \`_Audit.txt\`. Launch via right-click **Browse as Folder (LessMSI)**, GUI **Browse in Explorer** (\`Ctrl+E\`), or \`lessmsi browse <file.msi>\`.
+          - **Modern Fluent-Styled Native Win32 UI**: Per-Monitor DPI scaling, painted header banner with new multi-resolution Fluent app icon, sleek underline tab bar with live counts, owner-drawn accent buttons, true dark-mode ListView column headers, color-coded Security Audit severities, Windows shell file/folder icons, and draggable directory splitter.
+          - **Mojibake Fixes**: Global UTF-8 compilation (\`/utf-8\` on MSVC, \`-finput-charset=UTF-8\` on GCC/MinGW), UTF-8 \`activeCodePage\` in the Windows manifest, \`#pragma code_page(65001)\` in RC resources, UTF-8 console input/output on Windows, and codepage-0 UTF-8 preservation before CP1252 fallback.
+          - **Full Inspection, Diff, Audit & Editing Suite**: \`ls --json\`, \`reg\`, \`dump-tables\`, \`xb\`, \`test\`, \`audit\`, \`diff\`, \`mst\`, \`patch-uac\`, \`set-prop\`, \`replace-file\`, \`recompress\`, Quantum CAB, multi-threaded streaming extraction, and C ABI shared library.
 
           ### SHA-256 Checksums
           \`\`\`

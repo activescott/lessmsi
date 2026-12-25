@@ -40,3 +40,4 @@ src/.temp/
 /dist/*.exe
 /dist/SHA256SUMS.txt
 
+dist/
