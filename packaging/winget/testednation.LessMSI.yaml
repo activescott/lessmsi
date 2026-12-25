@@ -24,6 +24,6 @@ InstallerType: inno
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/testednation/lessmsi/releases/download/v3.1.0/lessmsi-3.1.0-setup.exe
-    InstallerSha256: REPLACE_WITH_SETUP_EXE_SHA256
+    InstallerSha256: 603E50B77D8C4530FB546DB72E6482E654AE2420BC2C19A0231B7327903177EA
 ManifestType: singleton
 ManifestVersion: 1.6.0
