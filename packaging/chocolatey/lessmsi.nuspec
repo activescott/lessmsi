@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>lessmsi</id>
-    <version>3.1.0</version>
+    <version>3.2.0</version>
     <title>LessMSI (Native C/C++ Edition)</title>
     <authors>Scott Willeke, LessMSI Contributors</authors>
     <projectUrl>https://github.com/testednation/lessmsi</projectUrl>

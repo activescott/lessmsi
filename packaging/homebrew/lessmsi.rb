@@ -1,8 +1,8 @@
 class Lessmsi < Formula
   desc "Native C/C++ utility to view, audit, diff, extract, and edit MSI/MSM/MSP files"
   homepage "https://github.com/testednation/lessmsi"
-  url "https://github.com/testednation/lessmsi/archive/refs/tags/v3.1.0.tar.gz"
-  sha256 "cbc5efda1c1ddca7dd4de040be37f7262b912e1dc59b722ff408334bf7017cfb"
+  url "https://github.com/testednation/lessmsi/archive/refs/tags/v3.2.0.tar.gz"
+  sha256 "b608904c0bb71cabde8a277bf3d15197e55a7da8734d80b07dabb81e99cc7abf"
   license "MIT"
   head "https://github.com/testednation/lessmsi.git", branch: "master"
 

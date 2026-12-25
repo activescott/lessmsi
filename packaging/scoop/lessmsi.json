@@ -1,16 +1,16 @@
 {
-    "version": "3.1.0",
+    "version": "3.2.0",
     "description": "Native C/C++ utility to view, audit, diff, extract, and edit Windows Installer (.msi/.msm/.msp) packages",
     "homepage": "https://github.com/testednation/lessmsi",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/testednation/lessmsi/releases/download/v3.1.0/lessmsi-3.1.0-win64-portable.zip",
-            "hash": "3362ba9946892cfc37a83686a0ee8aac26b01a6f080067dcde1a8104bdaded7a"
+            "url": "https://github.com/testednation/lessmsi/releases/download/v3.2.0/lessmsi-3.2.0-win64-portable.zip",
+            "hash": "b0d35e0c1b5dee3a1a57bd6db39e67ff22fdb38b4c3516cacccd576921b77037"
         },
         "32bit": {
-            "url": "https://github.com/testednation/lessmsi/releases/download/v3.1.0/lessmsi-3.1.0-win32-portable.zip",
-            "hash": "40201f3a43a24c0bd39bd08232e028e45ff3f1662920b69143f58b79ce123f8e"
+            "url": "https://github.com/testednation/lessmsi/releases/download/v3.2.0/lessmsi-3.2.0-win32-portable.zip",
+            "hash": "a7336b2e0050ab2c45fb36e39333fc4e2d62eb5791cd30b41372aa6feb5b8f2f"
         }
     },
     "bin": "lessmsi.exe",
@@ -24,10 +24,10 @@
     "autoupdate": {
         "architecture": {
             "64bit": {
-                "url": "https://github.com/testednation/lessmsi/releases/download/v3.1.0/lessmsi-3.1.0-win64-portable.zip"
+                "url": "https://github.com/testednation/lessmsi/releases/download/v3.2.0/lessmsi-3.2.0-win64-portable.zip"
             },
             "32bit": {
-                "url": "https://github.com/testednation/lessmsi/releases/download/v3.1.0/lessmsi-3.1.0-win32-portable.zip"
+                "url": "https://github.com/testednation/lessmsi/releases/download/v3.2.0/lessmsi-3.2.0-win32-portable.zip"
             }
         },
         "hash": {

@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
 PackageIdentifier: testednation.LessMSI
-PackageVersion: 3.1.0
+PackageVersion: 3.2.0
 PackageLocale: en-US
 Publisher: LessMSI Project
 PublisherUrl: https://github.com/testednation/lessmsi
@@ -23,7 +23,7 @@ Tags:
 InstallerType: inno
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/testednation/lessmsi/releases/download/v3.1.0/lessmsi-3.1.0-setup.exe
-    InstallerSha256: 603E50B77D8C4530FB546DB72E6482E654AE2420BC2C19A0231B7327903177EA
+    InstallerUrl: https://github.com/testednation/lessmsi/releases/download/v3.2.0/lessmsi-3.2.0-setup.exe
+    InstallerSha256: 4B145D93D6BF147E22D2132268427438B95B98836B1865B5A009D30050823C1C
 ManifestType: singleton
 ManifestVersion: 1.6.0
