@@ -79,13 +79,34 @@ std::map<std::string, uint64_t> parse_expected_csv(const fs::path& csv_path) {
     return entries;
 }
 
+void remove_tree_force(const fs::path& p) {
+    std::error_code ec;
+    if (!fs::exists(p, ec)) return;
+    for (auto it = fs::recursive_directory_iterator(p, fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        std::error_code pec;
+        fs::permissions(it->path(), fs::perms::owner_all, fs::perm_options::add, pec);
+    }
+    fs::remove_all(p, ec);
+}
+
 std::map<std::string, uint64_t> collect_actual_files(const fs::path& root) {
     std::map<std::string, uint64_t> actual;
-    if (!fs::exists(root)) return actual;
-    for (const auto& entry : fs::recursive_directory_iterator(root)) {
-        if (!entry.is_regular_file()) continue;
-        auto rel = fs::relative(entry.path(), root);
-        actual[normalize_rel(lessmsi::utf8_from_fs_path(rel))] = fs::file_size(entry.path());
+    std::error_code ec;
+#ifdef _WIN32
+    fs::path scan_root(lessmsi::to_win32_long_path(lessmsi::utf8_from_fs_path(root)));
+#else
+    fs::path scan_root = root;
+#endif
+    if (!fs::exists(scan_root, ec)) return actual;
+    for (auto it = fs::recursive_directory_iterator(scan_root, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        std::error_code fec;
+        if (!it->is_regular_file(fec)) continue;
+        auto rel = fs::relative(it->path(), scan_root, fec);
+        if (fec) continue;
+        uint64_t fsz = fs::file_size(it->path(), fec);
+        actual[normalize_rel(lessmsi::utf8_from_fs_path(rel))] = fec ? 0 : fsz;
     }
     return actual;
 }
@@ -114,14 +135,15 @@ bool compare_maps(const std::map<std::string, uint64_t>& expected,
     return false;
 }
 
+int g_out_seq = 0;
+
 void test_fixture_extract(const fs::path& fixtures, const fs::path& work_root,
                           const std::string& msi_rel, const std::string& csv_rel,
                           const lessmsi::ExtractionOptions& opts = {}) {
     fs::path msi_path = fixtures / "MsiInput" / msi_rel;
     fs::path csv_path = fixtures / "ExpectedOutput" / csv_rel;
-    fs::path out_dir = work_root / ("out_" + csv_rel);
-    std::error_code ec;
-    fs::remove_all(out_dir, ec);
+    fs::path out_dir = work_root / ("f" + std::to_string(++g_out_seq));
+    remove_tree_force(out_dir);
 
     auto res = lessmsi::MsiExtractor::extract_file(
         lessmsi::utf8_from_fs_path(msi_path),
@@ -135,6 +157,7 @@ void test_fixture_extract(const fs::path& fixtures, const fs::path& work_root,
     auto actual = collect_actual_files(out_dir);
     std::string diff;
     check(compare_maps(expected, actual, diff), "Extract " + msi_rel + " == " + csv_rel, diff);
+    remove_tree_force(out_dir);
 }
 
 void test_unit_issue_fixes(const fs::path& fixtures, const fs::path& work_root) {
@@ -327,13 +350,15 @@ void test_unit_issue_fixes(const fs::path& fixtures, const fs::path& work_root) 
 
 } // namespace
 
-int main() {
+int main() try {
+    std::cout << std::unitbuf;
+    std::cerr << std::unitbuf;
     std::cout << "=== LessMSI " LESSMSI_VERSION_STRING " Native C/C++ Test Suite ===\n";
     fs::path fixtures(LESSMSI_TEST_FILES_DIR);
-    fs::path work_root = fs::temp_directory_path() / "lessmsi_native_tests";
+    fs::path work_root = fs::temp_directory_path() / "lm_t";
+    remove_tree_force(work_root);
     std::error_code ec;
-    fs::remove_all(work_root, ec);
-    fs::create_directories(work_root);
+    fs::create_directories(work_root, ec);
 
     // Core fixture-backed extraction tests matching exact upstream ExpectedOutput CSVs!
     test_fixture_extract(fixtures, work_root, "NUnit-2.5.2.9222.msi", "NUnit-2.5.2.9222.msi.expected.csv");
@@ -364,8 +389,8 @@ int main() {
     {
         lessmsi::ExtractionOptions opts;
         opts.mode = lessmsi::ExtractionMode::OverwriteFlat;
-        fs::path out_dir = work_root / "out_xfo";
-        fs::remove_all(out_dir, ec);
+        fs::path out_dir = work_root / "xfo";
+        remove_tree_force(out_dir);
         auto res = lessmsi::MsiExtractor::extract_file(
             lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "NUnit-2.5.2.9222.msi"),
             lessmsi::utf8_from_fs_path(out_dir), opts);
@@ -377,12 +402,13 @@ int main() {
         }
         check(res.success && keys_match,
               "Extract NUnit-2.5.2.9222.msi (xfo flat overwrite: " + std::to_string(act.size()) + " unique files)");
+        remove_tree_force(out_dir);
     }
     {
         lessmsi::ExtractionOptions opts;
         opts.mode = lessmsi::ExtractionMode::RenameFlat;
-        fs::path out_dir = work_root / "out_xfr";
-        fs::remove_all(out_dir, ec);
+        fs::path out_dir = work_root / "xfr";
+        remove_tree_force(out_dir);
         auto res = lessmsi::MsiExtractor::extract_file(
             lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "NUnit-2.5.2.9222.msi"),
             lessmsi::utf8_from_fs_path(out_dir), opts);
@@ -399,13 +425,17 @@ int main() {
         std::sort(act_sizes.begin(), act_sizes.end());
         check(res.success && keys_match && exp_sizes == act_sizes,
               "Extract NUnit-2.5.2.9222.msi (xfr flat rename: " + std::to_string(act.size()) + " files, exact size multiset)");
+        remove_tree_force(out_dir);
     }
 
     // Unit & regression tests for upstream GitHub issues
     test_unit_issue_fixes(fixtures, work_root);
 
-    fs::remove_all(work_root, ec);
+    remove_tree_force(work_root);
 
     std::cout << "\nSummary: " << g_passed << " passed, " << g_failed << " failed.\n";
     return (g_failed == 0) ? 0 : 1;
+} catch (const std::exception& ex) {
+    std::cerr << "\n[FATAL EXCEPTION] " << ex.what() << "\n";
+    return 2;
 }
