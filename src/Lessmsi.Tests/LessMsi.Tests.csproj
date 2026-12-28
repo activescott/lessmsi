@@ -117,11 +117,13 @@
     <None Include="packages.config" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
-  <PropertyGroup>
-    <PostBuildEvent>mkdir "$(TargetDir)TestFiles"
-xcopy /Y /S "$(ProjectDir)TestFiles" "$(TargetDir)TestFiles"
-xcopy /Y "$(SolutionDir)packages\libmspack4n.0.9.45\build\x86\mspack.dll" "$(TargetDir)"</PostBuildEvent>
-  </PropertyGroup>
+  <Target Name="AfterBuild">
+    <ItemGroup>
+      <TestFile Include="TestFiles\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(TestFile)" DestinationFiles="@(TestFile->'$(OutDir)TestFiles\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(SolutionDir)packages\libmspack4n.0.9.45\build\x86\mspack.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
   <Import Project="$(SolutionDir)\.nuget\NuGet.targets" Condition="'$(OS)' == 'Windows_NT'" />
   <Import Project="$(SolutionDir)\.nuget\NuGet.mono.targets" Condition="'$(OS)' == 'mono'" />
   <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
