@@ -2,82 +2,68 @@
   <img src="resources/LessmsiIcon.png" alt="LessMSI Icon" width="112" height="112">
 </p>
 
-# LessMSI 3.2.0 — Native C/C++ Edition
+# LessMSI 3.3.0 — Native C/C++ Edition & Drop-In MSI Service Replacement
 
-A fast, zero-dependency **native C/C++** toolkit with a cross-platform CLI (`lessmsi`), stable C ABI shared library (`liblessmsi` / `lessmsi.dll`), **Windows Explorer Shell Namespace Extension** (`lessmsi-nse.dll`), and **Fluent-styled native Win32 GUI** (`lessmsi-gui.exe`) to **browse, inspect, security-audit, diff, verify, extract, and edit** Windows Installer (`.msi`), Merge Module (`.msm`), Patch (`.msp`), and Transform (`.mst`) packages.
+A fast, zero-dependency **native C/C++** toolkit with a cross-platform CLI (`lessmsi`), **drop-in `msiexec.exe` replacement** (`lessmsi-exec.exe`), **native replacement Windows Service** (`lessmsi-service.exe`), **drop-in app-local `msi.dll` C-API shim** (`lessmsi-msi.dll`), stable C ABI shared library (`liblessmsi` / `lessmsi.dll`), **Windows Explorer Shell Namespace Extension** (`lessmsi-nse.dll`), and **Fluent-styled native Win32 GUI** (`lessmsi-gui.exe`) to **directly install, uninstall, browse, inspect, security-audit, diff, verify, extract, and edit** Windows Installer (`.msi`), Merge Module (`.msm`), Patch (`.msp`), and Transform (`.mst`) packages.
 
-![LessMSI 3.2.0 Dark Mode UI](screenshots/lessmsi-gui-dark.png)
+![LessMSI 3.3.0 Dark Mode UI](screenshots/lessmsi-gui-dark.png)
 
-> **Pure Native C++17**: Self-contained OLE2/CFBF structured storage reader & writer, MSI relational database parser & writer, and MS-CAB decompressor (NONE, MSZIP, **Quantum**, LZX, multi-volume spanning sets) + MSZIP CAB compressor. Zero `.NET Framework`, `msi.dll`, or external `mspack.dll` runtime dependencies. The legacy C# implementation is preserved under [`legacy-csharp/`](legacy-csharp/).
+> **Pure Native C++17**: Self-contained OLE2/CFBF structured storage reader & writer, MSI relational database parser & writer, MS-CAB decompressor (NONE, MSZIP, **Quantum**, LZX, multi-volume spanning sets) + MSZIP compressor, and full MSI Condition/Directory/Registry/Shortcut/CustomAction direct installer. Zero `.NET Framework`, `msi.dll`, or external `mspack.dll` runtime dependencies. The legacy C# implementation is preserved under [`legacy-csharp/`](legacy-csharp/).
 
 ---
 
-## Highlights in 3.2.0
+## Highlights in 3.3.0
 
-### Windows Explorer Shell Namespace Extension (`lessmsi-nse.dll`)
-- **Browse `.msi`, `.msm`, and `.msp` Packages as Folders in File Explorer**: Open any package directly inside Windows Explorer as a virtual folder — complete with native file-type icons, column sorting (`Name`, `Size`, `Type`, `Version`, `Component`), hover tooltips, **drag-and-drop / `Ctrl+C` copy out of Explorer**, and double-click file preview.
-- **Virtual Metadata Inside Explorer**: Browse `_Tables/*.csv` (every MSI table live as CSV), `_Streams/*` (all OLE/Binary/Icon streams), `_Registry.reg`, and `_Audit.txt` directly inside File Explorer!
-- **Safe Non-Destructive Integration + Optional Default Mode**:
-  - Launch anytime via right-click **Browse as Folder (LessMSI)**, GUI **Browse in Explorer** (`Ctrl+E`), or `lessmsi browse <package.msi>` — never breaks normal `.msi` double-click installation.
-  - Optional **Default Explorer Folder** toggle in Preferences, `AddWindowsExplorerShortcut.exe install-nse --per-user --default-handler`, or Inno Setup installer.
+### Drop-In Windows Installer (`msiserver` / `msiexec` / `msi.dll`) Replacement Suite
+- **Direct MSI Install & Uninstall Engine (`MsiDirectInstaller`)**: Installs and uninstalls `.msi` packages **directly without the Windows Installer Service (`msiserver`)** — evaluates MSI `Condition` expressions, expands formatted strings (`[Property]`, `[#FileKey]`, `[~]`, `[%Env]`), resolves `Directory`/`Feature`/`Component` trees, extracts CAB/loose files + `CreateFolder` + `DuplicateFile`, writes `Registry` keys, creates Start Menu/Desktop `.lnk` shortcuts, updates `Environment` & `IniFile`, runs standard EXE/script `CustomAction`s natively, registers Add/Remove Programs (`Uninstall`) entries, and saves JSON install receipts for clean `/x` uninstallation.
+- **Drop-In `msiexec.exe` Replacement (`lessmsi-exec.exe`)**: Parses standard `msiexec` flags (`/i`, `/x`, `/a`, `/f*`, `/qn`, `/qb`, `/passive`, `/norestart`, `/l*v <log>`, `TARGETDIR=...`, `INSTALLDIR=...`, `ALLUSERS=1`, `PROPERTY=VALUE`) plus `--per-user` (no-UAC redirect to `HKCU` & `%LocalAppData%\Programs`), `--no-custom-actions`, `--portable-install <dir>` (sandboxed install with `.reg` sidecar), `--dry-run`, `--via-service`, and `--list-installed`.
+- **Native Replacement Service (`lessmsi-service.exe` / `LessMSIService`)**: Win32 Service exposing a serialized named-pipe queue (`\\.\pipe\LessMSIService`) mirroring `msiserver` concurrency serialization (`--install-service`, `--start-service`, `--stop-service`, `--uninstall-service`, `--console`).
+- **Drop-In App-Local `msi.dll` Shim (`lessmsi-msi.dll`)**: Exports 36 undecorated Windows Installer C-API functions (`MsiInstallProductW/A`, `MsiConfigureProductW`, `MsiQueryProductStateW/A`, `MsiGetProductInfoW/A`, `MsiEnumProductsW/A`, `MsiOpenDatabaseW/A`, `MsiDatabaseOpenViewW/A`, `MsiViewExecute`, `MsiViewFetch`, `MsiRecordGetStringW/A`, `MsiOpenPackageW`, `MsiGetPropertyW`, `MsiGetSummaryInformationW`, etc.) — rename to `msi.dll` beside any app or Wine prefix.
+- **Reversible `.msi` Shell Takeover & GUI Direct Install**: Take over `.msi` double-click Install/Uninstall cleanly via GUI **Preferences -> Set LessMSI as .msi Direct Installer**, `AddWindowsExplorerShortcut install-msi-handler --per-user`, or the Inno Setup optional task (100% reversible without touching `System32`).
 
-### Modern Fluent-Styled Native Win32 UI & Professional Icon
-- **New Multi-Resolution App Icon** ([`resources/LessmsiIcon.ico`](resources/LessmsiIcon.ico) + [`resources/LessmsiIcon.png`](resources/LessmsiIcon.png)): 16×16 through 256×256 Windows 11 Fluent Design icon embedded across all executables, DLLs, and installers.
-- **Per-Monitor DPI-Aware Modern UI**: Painted header banner with package stats, custom underline tab bar with live counts, owner-drawn rounded accent buttons, true dark-mode ListView column headers, zebra row striping, color-coded Security Audit severities, native Windows shell file/folder icons, and an interactive draggable splitter.
-
-### Zero-Mojibake UTF-8 Everywhere
-- Enforced global `/utf-8` on MSVC and `-finput-charset=UTF-8 -fexec-charset=UTF-8` on GCC/MinGW across every target, `<activeCodePage>UTF-8</activeCodePage>` in [`resources/lessmsi.manifest`](resources/lessmsi.manifest), `#pragma code_page(65001)` in all `.rc` scripts, UTF-8 console input/output on Windows, and codepage-0 UTF-8 preservation before CP1252 fallback.
-
-### Inspection, Export, Diff, Security Audit & Editing Engine (3.1.0+)
-- **Structured Inspection**: `ls --json`, `l --json`, `s --json`, `dump-tables` (CSV/JSON, [#45](https://github.com/activescott/lessmsi/issues/45), [#181](https://github.com/activescott/lessmsi/issues/181)), `reg` (`.reg` export, [#54](https://github.com/activescott/lessmsi/issues/54)), `xb` (Binary/Icon streams, [#20](https://github.com/activescott/lessmsi/issues/20)), `test` (in-memory CAB + SHA-256/MD5/`MsiFileHash` check), `audit` (`NoImpersonate`/SYSTEM + `--extract-scripts`, [#2](https://github.com/activescott/lessmsi/issues/2)), `diff`, and `mst`.
-- **MSI Editing & Repacking**: Pure C++ CFBF v3 & MSZIP CAB writers powering `patch-uac` ([#2](https://github.com/activescott/lessmsi/issues/2)), `set-prop`, `replace-file` ([#110](https://github.com/activescott/lessmsi/issues/110)), and `recompress` ([#151](https://github.com/activescott/lessmsi/issues/151)).
-- **High-Performance Extraction**: Quantum CAB (`0x0002`), streaming low-memory decompression, multi-threaded parallel folders (`--threads N`), `--layout=msiexec` ([#290](https://github.com/activescott/lessmsi/issues/290)), `--recursive`, and `--batch` ([#27](https://github.com/activescott/lessmsi/issues/27)).
-- **Cross-Platform & Ecosystem**: Windows x64/x86 (CLI, GUI, NSE DLL, C ABI DLL, Inno Setup), macOS Universal (`arm64` + `x86_64`, [#3](https://github.com/activescott/lessmsi/issues/3)), Linux x86_64, C ABI (`lessmsi_c.h`, [#69](https://github.com/activescott/lessmsi/issues/69)), Windows 11 sparse MSIX context menu, and Winget / Scoop / Chocolatey / Homebrew manifests under [`packaging/`](packaging/).
+### Windows Explorer Shell Namespace Extension (`lessmsi-nse.dll`), Fluent Win32 UI & Zero Mojibake (3.2.0+)
+- **Browse `.msi`/`.msm`/`.msp` as Virtual Folders in Windows Explorer**: Native icons, sorting, tooltips, drag-and-drop / `Ctrl+C` copy out of Explorer, plus live virtual `_Tables/*.csv`, `_Streams/*`, `_Registry.reg`, and `_Audit.txt`.
+- **Modern Fluent Win32 UI & Multi-Res Icon**: Per-Monitor DPI scaling, painted header banner with 7-size Fluent icon, custom underline tab bar, owner-drawn buttons, dark ListView headers, color-coded Security Audit severities, shell icons, and draggable splitter.
+- **Zero-Mojibake UTF-8 Everywhere**: Global `/utf-8` on MSVC and `-finput-charset=UTF-8` on GCC/MinGW, UTF-8 `activeCodePage` manifest, `#pragma code_page(65001)` in RC scripts, and codepage-0 UTF-8 preservation.
+- **Full Inspection, Diff, Audit, Editing & Ecosystem (3.1.0+)**: `ls --json`, `l --json`, `dump-tables`, `reg`, `xb`, `test`, `audit`, `diff`, `mst`, `patch-uac`, `set-prop`, `replace-file`, `recompress`, Quantum CAB, multi-threaded streaming extraction, C ABI (`lessmsi_c.h`), macOS Universal (`arm64` + `x86_64`), Linux x86_64, and Winget/Scoop/Chocolatey/Homebrew manifests.
 
 ---
 
 ## Downloads
 
-Prebuilt binaries (Windows x64/x86 portable ZIPs + Inno Setup `lessmsi-3.2.0-setup.exe`, macOS Universal `.tar.gz`, Linux x86_64 `.tar.gz`, `lessmsi-nse.dll`, C ABI shared libraries + headers, and `SHA256SUMS.txt`) are published on [GitHub Releases](https://github.com/testednation/lessmsi/releases/tag/v3.2.0).
+Prebuilt binaries (Windows x64/x86 portable ZIPs + Inno Setup `lessmsi-3.3.0-setup.exe`, macOS Universal `.tar.gz`, Linux x86_64 `.tar.gz`, `lessmsi-exec.exe`, `lessmsi-service.exe`, `lessmsi-msi.dll`, `lessmsi-nse.dll`, C ABI shared libraries + headers, and `SHA256SUMS.txt`) are published on [GitHub Releases](https://github.com/testednation/lessmsi/releases/tag/v3.3.0).
 
 ---
 
 ## Usage
 
 ```bash
-# Extraction (supports --layout=msiexec, --recursive, --threads N, --batch, wildcards, regex)
-lessmsi x package.msi out/
+# Drop-In msiexec Replacement (Direct Install / Uninstall / Admin Extract — No msiserver!)
+lessmsi-exec /i installer.msi /qn /l*v install.log
+lessmsi-exec /i installer.msi --per-user                         # No-admin HKCU + LocalAppData install
+lessmsi-exec /i installer.msi --portable-install C:\Apps\MyApp   # Sandboxed install + .reg sidecar
+lessmsi-exec /x {PRODUCT-CODE-GUID} /qn                          # Clean receipt-based uninstall
+lessmsi-exec /a installer.msi TARGETDIR=C:\Extracted             # Administrative layout extract
+lessmsi-exec --list-installed
+
+# Optional Windows Service & Reversible .msi Handler Takeover (Windows)
+lessmsi-service.exe --install-service --start-service
+lessmsi-exec /i installer.msi --via-service
+AddWindowsExplorerShortcut.exe install-msi-handler --per-user    # Take over .msi double-click Install
+AddWindowsExplorerShortcut.exe uninstall-msi-handler --per-user  # Restore default Windows handler
+
+# Extraction, Shell Browsing, Inspection, Audit, Diff & Editing
 lessmsi x --layout=msiexec --recursive --threads 4 package.msi out/
-lessmsi xo  package.msi out/                  # overwrite existing files
-lessmsi xfo package.msi out/                  # flat overwrite
-lessmsi xfr package.msi out/                  # flat rename duplicates (_1, _2)
-lessmsi x --batch out/ pkg1.msi pkg2.msi      # batch extract multiple MSIs
-lessmsi xb package.msi bins/                  # extract Binary & Icon OLE streams
-
-# Browse inside Windows File Explorer as a Virtual Folder (Windows Shell Namespace Extension)
-lessmsi browse package.msi
-AddWindowsExplorerShortcut.exe /install --per-user
-
-# Inspection, Registry Export & Verification
-lessmsi ls --json package.msi                 # list files with metadata as JSON
-lessmsi l -t Property --json package.msi      # dump table as CSV or JSON
-lessmsi dump-tables --json package.msi tables/ # export all tables at once
-lessmsi reg package.msi > keys.reg            # export Registry table to .reg
-lessmsi test --json package.msi               # in-memory CAB + SHA-256 + MsiFileHash check
-lessmsi audit --extract-scripts scripts/ package.msi  # security & CustomAction audit
-lessmsi diff --hash v1.msi v2.msi             # compare two MSI/MSM packages
-lessmsi mst patch.msp                         # inspect .mst / .msp transforms
-lessmsi v package.msi                         # print ProductVersion / ModuleSignature version
-lessmsi s --json package.msi                  # print OLE SummaryInformation
-
-# MSI Editing & Repacking (Pure C++ CFBF/CAB Writers)
+lessmsi install package.msi --portable-install ./sandbox
+lessmsi uninstall package.msi
+lessmsi browse package.msi                    # Open as virtual folder in Windows Explorer
+lessmsi ls --json package.msi                 # List files as JSON
+lessmsi reg package.msi > keys.reg            # Export Registry table to .reg
+lessmsi test --json package.msi               # In-memory CAB + SHA-256 + MsiFileHash check
+lessmsi audit --extract-scripts scripts/ package.msi
+lessmsi diff --hash v1.msi v2.msi
 lessmsi patch-uac input.msi patched.msi
-lessmsi set-prop input.msi edited.msi ProductVersion 2.0.0
-lessmsi replace-file input.msi patched.msi README.txt new_readme.txt
 lessmsi recompress input.msi smaller.msi
-
-# Open in native Win32 GUI (Windows)
-lessmsi o package.msi
 ```
 
 ---

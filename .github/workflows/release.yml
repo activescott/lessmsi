@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v3.2.0)'
+        description: 'Release tag (e.g. v3.3.0)'
         required: true
-        default: 'v3.2.0'
+        default: 'v3.3.0'
 
 permissions:
   contents: write
@@ -27,14 +27,14 @@ jobs:
           cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build-linux -j
           ctest --test-dir build-linux --output-on-failure
-          strip build-linux/lessmsi
+          strip build-linux/lessmsi build-linux/lessmsi-exec
           strip --strip-unneeded build-linux/liblessmsi.so.*
       - name: Package Linux tarball
         run: |
           VER="${GITHUB_REF_NAME#v}"
           if [ -n "${{ inputs.tag }}" ]; then VER="${{ inputs.tag }}"; VER="${VER#v}"; fi
           mkdir -p artifacts stage-linux/include/lessmsi
-          cp -P build-linux/lessmsi build-linux/liblessmsi.so* LICENSE README.md stage-linux/
+          cp -P build-linux/lessmsi build-linux/lessmsi-exec build-linux/liblessmsi.so* LICENSE README.md stage-linux/
           cp include/lessmsi/lessmsi_c.h stage-linux/include/lessmsi/
           tar -czf "artifacts/lessmsi-${VER}-linux-x86_64.tar.gz" -C stage-linux .
       - uses: actions/upload-artifact@v4
@@ -55,14 +55,14 @@ jobs:
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
           cmake --build build-macos -j
           ctest --test-dir build-macos --output-on-failure
-          strip build-macos/lessmsi
+          strip build-macos/lessmsi build-macos/lessmsi-exec
           strip -x build-macos/liblessmsi.*.dylib
       - name: Package macOS Universal tarball
         run: |
           VER="${GITHUB_REF_NAME#v}"
           if [ -n "${{ inputs.tag }}" ]; then VER="${{ inputs.tag }}"; VER="${VER#v}"; fi
           mkdir -p artifacts stage-macos/include/lessmsi
-          cp -P build-macos/lessmsi build-macos/liblessmsi*.dylib LICENSE README.md stage-macos/
+          cp -P build-macos/lessmsi build-macos/lessmsi-exec build-macos/liblessmsi*.dylib LICENSE README.md stage-macos/
           cp include/lessmsi/lessmsi_c.h stage-macos/include/lessmsi/
           tar -czf "artifacts/lessmsi-${VER}-macos-universal.tar.gz" -C stage-macos .
       - uses: actions/upload-artifact@v4
@@ -92,11 +92,11 @@ jobs:
           $ver = $tag.TrimStart('v')
           New-Item -ItemType Directory -Force -Path artifacts, dist/staging, stage-x64/include/lessmsi, stage-x86/include/lessmsi, stage-x64/win11-context-menu, stage-x86/win11-context-menu | Out-Null
 
-          Copy-Item build-x64/Release/lessmsi.exe, build-x64/Release/lessmsi-gui.exe, build-x64/Release/AddWindowsExplorerShortcut.exe, build-x64/Release/lessmsi.dll, build-x64/Release/lessmsi-nse.dll, LICENSE, README.md stage-x64/
+          Copy-Item build-x64/Release/lessmsi.exe, build-x64/Release/lessmsi-exec.exe, build-x64/Release/lessmsi-service.exe, build-x64/Release/lessmsi-gui.exe, build-x64/Release/AddWindowsExplorerShortcut.exe, build-x64/Release/lessmsi.dll, build-x64/Release/lessmsi-nse.dll, build-x64/Release/lessmsi-msi.dll, LICENSE, README.md stage-x64/
           Copy-Item include/lessmsi/lessmsi_c.h stage-x64/include/lessmsi/
           Copy-Item packaging/win11-context-menu/* stage-x64/win11-context-menu/
 
-          Copy-Item build-x86/Release/lessmsi.exe, build-x86/Release/lessmsi-gui.exe, build-x86/Release/AddWindowsExplorerShortcut.exe, build-x86/Release/lessmsi.dll, build-x86/Release/lessmsi-nse.dll, LICENSE, README.md stage-x86/
+          Copy-Item build-x86/Release/lessmsi.exe, build-x86/Release/lessmsi-exec.exe, build-x86/Release/lessmsi-service.exe, build-x86/Release/lessmsi-gui.exe, build-x86/Release/AddWindowsExplorerShortcut.exe, build-x86/Release/lessmsi.dll, build-x86/Release/lessmsi-nse.dll, build-x86/Release/lessmsi-msi.dll, LICENSE, README.md stage-x86/
           Copy-Item include/lessmsi/lessmsi_c.h stage-x86/include/lessmsi/
           Copy-Item packaging/win11-context-menu/* stage-x86/win11-context-menu/
 
@@ -139,13 +139,14 @@ jobs:
           TAG="${{ inputs.tag }}"
           if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
           VER="${TAG#v}"
-          NOTES="LessMSI ${VER} — Native C/C++ Edition (zero external runtime dependencies: Windows x64/x86 CLI + Modern Win32 GUI + Explorer Shell Namespace Extension DLL + C ABI DLL + Inno Setup Installer, macOS Universal arm64/x86_64 CLI + dylib, Linux x86_64 CLI + shared library).
+          NOTES="LessMSI ${VER} — Native C/C++ Edition & Drop-In Windows Installer Replacement Suite (zero external runtime dependencies: Windows x64/x86 CLI + \`lessmsi-exec.exe\` msiexec replacement + \`lessmsi-service.exe\` + \`lessmsi-msi.dll\` msi.dll C-API shim + Fluent Win32 GUI + Explorer Shell Namespace Extension \`lessmsi-nse.dll\` + C ABI DLL + Inno Setup Installer, macOS Universal arm64/x86_64, Linux x86_64).
 
           ### Highlights in ${VER}
-          - **Windows Explorer Shell Namespace Extension (\`lessmsi-nse.dll\`)**: Browse \`.msi\`, \`.msm\`, and \`.msp\` packages directly inside Windows File Explorer as virtual folders — complete with drag-and-drop / Ctrl+C copy out of Explorer, native file-type icons, hover tooltips, virtual \`_Tables/*.csv\`, \`_Streams/*\`, \`_Registry.reg\`, and \`_Audit.txt\`. Launch via right-click **Browse as Folder (LessMSI)**, GUI **Browse in Explorer** (\`Ctrl+E\`), or \`lessmsi browse <file.msi>\`.
-          - **Modern Fluent-Styled Native Win32 UI**: Per-Monitor DPI scaling, painted header banner with new multi-resolution Fluent app icon, sleek underline tab bar with live counts, owner-drawn accent buttons, true dark-mode ListView column headers, color-coded Security Audit severities, Windows shell file/folder icons, and draggable directory splitter.
-          - **Mojibake Fixes**: Global UTF-8 compilation (\`/utf-8\` on MSVC, \`-finput-charset=UTF-8\` on GCC/MinGW), UTF-8 \`activeCodePage\` in the Windows manifest, \`#pragma code_page(65001)\` in RC resources, UTF-8 console input/output on Windows, and codepage-0 UTF-8 preservation before CP1252 fallback.
-          - **Full Inspection, Diff, Audit & Editing Suite**: \`ls --json\`, \`reg\`, \`dump-tables\`, \`xb\`, \`test\`, \`audit\`, \`diff\`, \`mst\`, \`patch-uac\`, \`set-prop\`, \`replace-file\`, \`recompress\`, Quantum CAB, multi-threaded streaming extraction, and C ABI shared library.
+          - **Direct MSI Installer & Uninstaller Engine (Zero \`msiserver\` Dependency)**: Native MSI \`Condition\` evaluator, formatted string expander, directory/feature/component resolver, CAB/loose file installation, \`DuplicateFile\`/\`CreateFolder\`, Win32 Registry writes, Start Menu/Desktop \`.lnk\` shortcuts, \`Environment\` & \`IniFile\` updates, standard EXE/script CustomAction execution, Add/Remove Programs registration, and JSON install receipts for clean \`/x\` uninstallation.
+          - **Drop-In \`msiexec.exe\` Replacement (\`lessmsi-exec.exe\`)**: Supports \`/i\`, \`/x\`, \`/a\`, \`/f*\`, \`/qn\`/\`/qb\`/\`/passive\`, \`/norestart\`, \`/l*v <log>\`, \`TARGETDIR=...\`, \`PROPERTY=VALUE\`, plus \`--per-user\`, \`--no-custom-actions\`, \`--portable-install <dir>\`, \`--dry-run\`, \`--via-service\`, and \`--list-installed\`.
+          - **Native Replacement Service (\`lessmsi-service.exe\` / \`LessMSIService\`)**: Serialized named-pipe (\`\\\\.\\pipe\\LessMSIService\`) install/uninstall queue mirroring \`msiserver\`.
+          - **Drop-In App-Local \`msi.dll\` API Shim (\`lessmsi-msi.dll\`)**: 36 undecorated Windows Installer C-API exports (\`MsiInstallProductW/A\`, \`MsiOpenDatabaseW/A\`, \`MsiDatabaseOpenViewW/A\`, \`MsiViewFetch\`, \`MsiRecordGetStringW/A\`, \`MsiQueryProductStateW\`, \`MsiGetProductInfoW\`, \`MsiEnumProductsW\`, etc.) — rename to \`msi.dll\` beside apps or Wine prefixes.
+          - **GUI & Shell Takeover Integration**: Tools menu **Direct Install**, **Portable Sandboxed Install**, and **Direct Uninstall**, plus one-click reversible \`.msi\` double-click handler takeover in Preferences, \`AddWindowsExplorerShortcut install-msi-handler\`, and Inno Setup.
 
           ### SHA-256 Checksums
           \`\`\`

@@ -6,6 +6,7 @@
 #include <lessmsi/msi_editor.hpp>
 #include <lessmsi/msi_extractor.hpp>
 #include <lessmsi/msi_inspector.hpp>
+#include <lessmsi/msi_installer.hpp>
 #include <lessmsi/nse_core.hpp>
 #include <lessmsi/utf_util.hpp>
 #include <lessmsi/version.hpp>
@@ -634,6 +635,111 @@ void test_v32_features(const fs::path& fixtures, const fs::path& work_root) {
     }
 }
 
+void test_v33_features(const fs::path& fixtures, const fs::path& work_root) {
+    // 1. MSI Condition Evaluator
+    {
+        std::map<std::string, std::string> props = {
+            {"VersionNT", "603"},
+            {"ALLUSERS", "1"},
+            {"ProductName", "PuTTY Release"},
+            {"Installed", ""}
+        };
+        bool c1 = lessmsi::MsiDirectInstaller::evaluate_condition("VersionNT >= 600 AND NOT Installed", props);
+        bool c2 = !lessmsi::MsiDirectInstaller::evaluate_condition("Installed OR VersionNT < 500", props);
+        bool c3 = lessmsi::MsiDirectInstaller::evaluate_condition("(ProductName ~= \"putty release\") AND (ProductName >< \"Release\")", props);
+        bool c4 = lessmsi::MsiDirectInstaller::evaluate_condition("ALLUSERS = 1", props);
+        check(c1 && c2 && c3 && c4,
+              "v3.3 DirectInstall: MSI Condition evaluator (AND/OR/NOT/numeric/CI/substring/parens)");
+    }
+
+    // 2. MSI Formatted String Expansion
+    {
+        std::map<std::string, std::string> props = {{"ProgramFilesFolder", "C:\\Program Files\\"}, {"APP", "PuTTY"}};
+        std::map<std::string, std::string> files = {{"PuTTY_File", "C:\\Program Files\\PuTTY\\putty.exe"}};
+        std::string s = lessmsi::MsiDirectInstaller::format_string("[ProgramFilesFolder][APP]\\[#PuTTY_File][\\!]", props, files);
+        check(s == "C:\\Program Files\\PuTTY\\C:\\Program Files\\PuTTY\\putty.exe!",
+              "v3.3 DirectInstall: MSI formatted string expander ([Prop], [#FileKey], [\\x])");
+    }
+
+    // 3. Direct Portable Install + Verbose Log + Receipt + Clean Uninstall by ProductCode (PuTTY)
+    {
+        fs::path inst_root = work_root / "di_putty";
+        fs::path rcpt_dir  = work_root / "di_receipts";
+        fs::path log_path  = work_root / "di_putty.log";
+        remove_tree_force(inst_root);
+        remove_tree_force(rcpt_dir);
+
+        lessmsi::InstallOptions opts;
+        opts.portable_install = true;
+        opts.portable_root = lessmsi::utf8_from_fs_path(inst_root);
+        opts.receipt_dir_override = lessmsi::utf8_from_fs_path(rcpt_dir);
+        opts.log_file = lessmsi::utf8_from_fs_path(log_path);
+        opts.run_custom_actions = false;
+
+        std::string putty_msi = lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "putty-0.68-installer.msi");
+        auto ir = lessmsi::MsiDirectInstaller::install(putty_msi, opts);
+        bool log_ok = fs::exists(log_path) && fs::file_size(log_path) > 100;
+        auto installed_list = lessmsi::MsiDirectInstaller::list_installed(opts.receipt_dir_override);
+        bool found_putty = false;
+        for (const auto& r : installed_list) {
+            if (r.product_code == ir.product_code) found_putty = true;
+        }
+        check(ir.success && ir.msi_exit_code == 0 && ir.files_installed == 10 &&
+              !ir.product_code.empty() && log_ok && found_putty,
+              "v3.3 DirectInstall: Install putty-0.68-installer.msi + receipt + /l*v log (" +
+              std::to_string(ir.files_installed) + " files)", ir.fatal_error);
+
+        // Clean uninstall by ProductCode GUID
+        auto ur = lessmsi::MsiDirectInstaller::uninstall(ir.product_code, opts);
+        auto after_list = lessmsi::MsiDirectInstaller::list_installed(opts.receipt_dir_override);
+        check(ur.success && ur.msi_exit_code == 0 && ur.files_removed >= 10 && after_list.empty(),
+              "v3.3 DirectInstall: Clean /x {ProductCode} uninstall removed " +
+              std::to_string(ur.files_removed) + " files & receipt", ur.fatal_error);
+
+        remove_tree_force(inst_root);
+        remove_tree_force(rcpt_dir);
+    }
+
+    // 4. Direct Portable Install of Python (with .reg sidecar) + Uninstall by .msi path
+    {
+        fs::path inst_root = work_root / "di_py";
+        fs::path rcpt_dir  = work_root / "di_py_rcpt";
+        remove_tree_force(inst_root);
+        remove_tree_force(rcpt_dir);
+
+        lessmsi::InstallOptions opts;
+        opts.portable_install = true;
+        opts.portable_root = lessmsi::utf8_from_fs_path(inst_root);
+        opts.receipt_dir_override = lessmsi::utf8_from_fs_path(rcpt_dir);
+        opts.run_custom_actions = false;
+
+        std::string py_msi = lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "python-2.7.3.msi");
+        auto ir = lessmsi::MsiDirectInstaller::install(py_msi, opts);
+        bool has_reg_sidecar = fs::exists(lessmsi::fs_path_from_utf8(ir.install_dir) / "lessmsi-installed.reg");
+        check(ir.success && ir.files_installed > 500 && has_reg_sidecar,
+              "v3.3 DirectInstall: Portable install python-2.7.3.msi (" +
+              std::to_string(ir.files_installed) + " files + lessmsi-installed.reg)", ir.fatal_error);
+
+        auto ur = lessmsi::MsiDirectInstaller::uninstall(py_msi, opts);
+        check(ur.success && ur.files_removed > 500,
+              "v3.3 DirectInstall: Uninstall by .msi path removed " + std::to_string(ur.files_removed) + " files", ur.fatal_error);
+
+        remove_tree_force(inst_root);
+        remove_tree_force(rcpt_dir);
+    }
+
+    // 5. Administrative Extract (msiexec /a equivalent)
+    {
+        fs::path adm_dir = work_root / "di_admin";
+        remove_tree_force(adm_dir);
+        std::string putty_msi = lessmsi::utf8_from_fs_path(fixtures / "MsiInput" / "putty-0.68-installer.msi");
+        auto ar = lessmsi::MsiDirectInstaller::admin_extract(putty_msi, lessmsi::utf8_from_fs_path(adm_dir));
+        check(ar.success && ar.files_installed == 10 && fs::exists(adm_dir / "Program Files" / "PuTTY" / "putty.exe"),
+              "v3.3 DirectInstall: Admin extract (/a) expands Program Files/PuTTY/putty.exe", ar.fatal_error);
+        remove_tree_force(adm_dir);
+    }
+}
+
 } // namespace
 
 int main() try {
@@ -716,9 +822,10 @@ int main() try {
     // Unit & regression tests for upstream GitHub issues
     test_unit_issue_fixes(fixtures, work_root);
 
-    // Full v3.1.0 & v3.2.0 feature suites
+    // Full v3.1.0, v3.2.0 & v3.3.0 feature suites
     test_v31_features(fixtures, work_root);
     test_v32_features(fixtures, work_root);
+    test_v33_features(fixtures, work_root);
 
     remove_tree_force(work_root);
 

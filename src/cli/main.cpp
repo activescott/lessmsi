@@ -3,6 +3,7 @@
 #include <lessmsi/msi_editor.hpp>
 #include <lessmsi/msi_extractor.hpp>
 #include <lessmsi/msi_inspector.hpp>
+#include <lessmsi/msi_installer.hpp>
 #include <lessmsi/utf_util.hpp>
 #include <lessmsi/version.hpp>
 
@@ -59,6 +60,11 @@ void show_help(const std::string& error_msg = "") {
         "  set-prop     Edits or adds a Property: set-prop <in.msi> <out.msi> <Name> <Value>\n"
         "  replace-file Replaces a file in embedded CAB or Binary (#110): replace-file <in> <out> <target> <file>\n"
         "  recompress   Recompresses embedded CABs (MSZIP) & compacts CFBF (#151): recompress <in> <out>\n"
+        "\n"
+        "Direct Installation Commands (Drop-In msiserver Replacement):\n"
+        "  install      Directly installs <msi_name> without msiserver (supports --per-user, --portable-install <dir>, --no-custom-actions, --dry-run, KEY=VAL).\n"
+        "  uninstall    Directly uninstalls by <{ProductCode}> or <msi_name> using LessMSI install receipt.\n"
+        "  installed    Lists all packages installed via LessMSI Direct Installer.\n"
         "\n"
         "Other Commands:\n"
         "  o            Opens <msi_name> in the native Win32 GUI (Windows).\n"
@@ -551,6 +557,48 @@ int main(int argc, char** argv) {
     if (cmd == "s")           return run_summary(rest);
     if (cmd == "o")           return launch_gui(rest.empty() ? "" : rest[0]);
     if (cmd == "browse")      return browse_shell_namespace(rest.empty() ? "" : rest[0]);
+    if (cmd == "installed") {
+        std::string rdir;
+        for (size_t i = 0; i < rest.size(); ++i) {
+            if (rest[i] == "--receipt-dir" && i + 1 < rest.size()) rdir = rest[++i];
+        }
+        auto list = lessmsi::MsiDirectInstaller::list_installed(rdir);
+        for (const auto& r : list) {
+            std::cout << r.product_code << "\t" << r.product_name << "\t" << r.product_version << "\t" << r.install_dir << "\n";
+        }
+        return kSuccess;
+    }
+    if (cmd == "install" || cmd == "uninstall") {
+        lessmsi::InstallOptions opts;
+        std::string target;
+        for (size_t i = 0; i < rest.size(); ++i) {
+            const auto& a = rest[i];
+            if (a == "--per-user" || a == "--no-admin") opts.per_user = true;
+            else if (a == "--no-custom-actions") opts.run_custom_actions = false;
+            else if (a == "--dry-run") opts.dry_run = true;
+            else if (a == "-q" || a == "--quiet") opts.quiet = true;
+            else if (a == "--portable-install" && i + 1 < rest.size()) { opts.portable_install = true; opts.portable_root = rest[++i]; }
+            else if (a == "--receipt-dir" && i + 1 < rest.size()) opts.receipt_dir_override = rest[++i];
+            else if (a == "--log" && i + 1 < rest.size()) opts.log_file = rest[++i];
+            else if (a.find('=') != std::string::npos) {
+                auto eq = a.find('=');
+                opts.properties[a.substr(0, eq)] = a.substr(eq + 1);
+            } else if (target.empty()) {
+                target = a;
+            }
+        }
+        if (target.empty()) { show_help("Usage: lessmsi " + cmd + " <package.msi | {ProductCode}> [options]"); return kInvalidOption; }
+        if (!opts.quiet) opts.log_cb = [](const std::string& l) { std::cout << l << "\n"; };
+        if (cmd == "install") {
+            auto r = lessmsi::MsiDirectInstaller::install(target, opts);
+            if (!r.success) { std::cerr << "Install error (" << r.msi_exit_code << "): " << r.fatal_error << "\n"; return r.msi_exit_code; }
+            return kSuccess;
+        } else {
+            auto r = lessmsi::MsiDirectInstaller::uninstall(target, opts);
+            if (!r.success) { std::cerr << "Uninstall error (" << r.msi_exit_code << "): " << r.fatal_error << "\n"; return r.msi_exit_code; }
+            return kSuccess;
+        }
+    }
 
     if (cmd == "patch-uac") {
         if (rest.size() < 2) { show_help("Usage: lessmsi patch-uac <in.msi> <out.msi>"); return kInvalidOption; }

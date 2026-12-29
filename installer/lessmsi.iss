@@ -1,15 +1,16 @@
-; Inno Setup script for LessMSI 3.2.0 (Native C/C++ Edition)
+; Inno Setup script for LessMSI 3.3.0 (Native C/C++ Edition)
 ; Zero .NET Framework requirement! Runs natively on Windows 7/8/10/11 (x64/x86/ARM64).
 ; Build:  iscc installer/lessmsi.iss
 
 #ifndef AppVersion
-  #define AppVersion   "3.2.0"
+  #define AppVersion   "3.3.0"
 #endif
 #define AppName        "LessMSI"
 #define AppPublisher   "LessMSI Project"
 #define AppUrl         "https://github.com/testednation/lessmsi"
 #define GuiExe         "lessmsi-gui.exe"
 #define CliExe         "lessmsi.exe"
+#define ExecExe        "lessmsi-exec.exe"
 #define NseDll         "lessmsi-nse.dll"
 #define NseClsid       "{{8D9E2A64-5B1F-4C77-9E3A-1F4C0B7A2D15}"
 #define StagingDir     "..\dist\staging"
@@ -52,8 +53,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "explorercontextmenu"; Description: "Add Extract, Open GUI, and ""Browse as Folder"" (Shell Namespace) to .msi/.msm/.msp right-click menus"; GroupDescription: "Windows Explorer integration:"
+Name: "explorercontextmenu"; Description: "Add Extract, Open GUI, Direct Install, and ""Browse as Folder"" (Shell Namespace) to .msi/.msm/.msp right-click menus"; GroupDescription: "Windows Explorer integration:"
 Name: "nsedefaulthandler"; Description: "Allow browsing .msi/.msm/.msp directly as virtual folders in Windows Explorer"; GroupDescription: "Windows Explorer integration:"; Flags: unchecked
+Name: "msidirecthandler"; Description: "Replace default .msi double-click Install/Uninstall with LessMSI Direct Installer (bypass msiserver)"; GroupDescription: "Windows Explorer integration:"; Flags: unchecked
 
 [Files]
 Source: "{#StagingDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -149,6 +151,27 @@ Root: HKA; Subkey: "Software\Classes\.msm\shell\LessMSIOpen"; ValueType: string;
     ValueData: "{app}\{#GuiExe},0"; Tasks: explorercontextmenu
 Root: HKA; Subkey: "Software\Classes\.msm\shell\LessMSIOpen\command"; ValueType: string; \
     ValueName: ""; ValueData: """{app}\{#GuiExe}"" ""%1"""; Flags: uninsdeletekey; Tasks: explorercontextmenu
+
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.msi\shell\LessMSIDirectInstall"; ValueType: string; ValueName: ""; \
+    ValueData: "Direct &Install with LessMSI (No msiserver)"; Flags: uninsdeletekey; Tasks: explorercontextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.msi\shell\LessMSIDirectInstall"; ValueType: string; ValueName: "Icon"; \
+    ValueData: "{app}\{#GuiExe},0"; Tasks: explorercontextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.msi\shell\LessMSIDirectInstall\command"; ValueType: string; \
+    ValueName: ""; ValueData: """{app}\{#ExecExe}"" /i ""%1"""; Flags: uninsdeletekey; Tasks: explorercontextmenu
+
+; Optional full takeover of .msi double-click Install/Uninstall (cleanly undone on uninstall)
+Root: HKA; Subkey: "Software\Classes\Msi.Package\shell\open"; ValueType: string; ValueName: ""; \
+    ValueData: "&Install (LessMSI Direct)"; Flags: uninsdeletekey; Tasks: msidirecthandler
+Root: HKA; Subkey: "Software\Classes\Msi.Package\shell\open\command"; ValueType: string; \
+    ValueName: ""; ValueData: """{app}\{#ExecExe}"" /i ""%1"""; Flags: uninsdeletekey; Tasks: msidirecthandler
+Root: HKA; Subkey: "Software\Classes\Msi.Package\shell\install"; ValueType: string; ValueName: ""; \
+    ValueData: "&Install (LessMSI Direct)"; Flags: uninsdeletekey; Tasks: msidirecthandler
+Root: HKA; Subkey: "Software\Classes\Msi.Package\shell\install\command"; ValueType: string; \
+    ValueName: ""; ValueData: """{app}\{#ExecExe}"" /i ""%1"""; Flags: uninsdeletekey; Tasks: msidirecthandler
+Root: HKA; Subkey: "Software\Classes\Msi.Package\shell\uninstall"; ValueType: string; ValueName: ""; \
+    ValueData: "&Uninstall (LessMSI Direct)"; Flags: uninsdeletekey; Tasks: msidirecthandler
+Root: HKA; Subkey: "Software\Classes\Msi.Package\shell\uninstall\command"; ValueType: string; \
+    ValueName: ""; ValueData: """{app}\{#ExecExe}"" /x ""%1"""; Flags: uninsdeletekey; Tasks: msidirecthandler
 
 [Run]
 Filename: "{app}\{#GuiExe}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; \

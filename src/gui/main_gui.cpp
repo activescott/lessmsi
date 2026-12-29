@@ -4,6 +4,7 @@
 #include <lessmsi/msi_editor.hpp>
 #include <lessmsi/msi_extractor.hpp>
 #include <lessmsi/msi_inspector.hpp>
+#include <lessmsi/msi_installer.hpp>
 #include <lessmsi/utf_util.hpp>
 #include <lessmsi/version.hpp>
 
@@ -71,6 +72,9 @@ enum ControlId {
     IDM_EDIT_DARKMODE,
     IDM_EDIT_PREFS,
     IDM_TOOLS_BROWSE_EXPLORER,
+    IDM_TOOLS_DIRECT_INSTALL,
+    IDM_TOOLS_PORTABLE_INSTALL,
+    IDM_TOOLS_DIRECT_UNINSTALL,
     IDM_TOOLS_REG_EXPORT,
     IDM_TOOLS_DUMP_CSV,
     IDM_TOOLS_DUMP_JSON,
@@ -1183,7 +1187,8 @@ void start_extraction() {
 }
 
 void run_explorer_integration(int action) {
-    // action: 1 = install context menu + NSE (safe), 2 = install NSE default handler, 0 = uninstall
+    // action: 1 = install context menu + NSE (safe), 2 = install NSE default handler,
+    //         3 = take over .msi direct install handler, 4 = restore Windows .msi handler, 0 = uninstall all
     std::wstring helper = get_exe_dir() + L"\\AddWindowsExplorerShortcut.exe";
     std::wstring args;
     const wchar_t* msg = L"";
@@ -1193,6 +1198,12 @@ void run_explorer_integration(int action) {
     } else if (action == 2) {
         args = L"install-nse --per-user --default-handler";
         msg = L"LessMSI Shell Namespace Extension is now registered as a folder handler for .msi, .msm, and .msp files.";
+    } else if (action == 3) {
+        args = L"install-msi-handler --per-user";
+        msg = L"LessMSI Direct Installer (lessmsi-exec.exe) now handles .msi double-click Install/Uninstall for the current user (bypassing msiserver).";
+    } else if (action == 4) {
+        args = L"uninstall-msi-handler --per-user";
+        msg = L"Restored default Windows Installer (.msi) handler.";
     } else {
         args = L"/uninstall --per-user";
         msg = L"Windows Explorer context menus and Shell Namespace Extension have been removed.";
@@ -1231,8 +1242,10 @@ LRESULT CALLBACK prefs_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             mk(L"BUTTON", L"Install Explorer Menu + Shell Folder (Safe)", BS_PUSHBUTTON, 20, 222, 290, 30, 3010);
             mk(L"BUTTON", L"Remove All", BS_PUSHBUTTON, 320, 222, 120, 30, 3011);
             mk(L"BUTTON", L"Enable Default Explorer Folder Browsing (.msi/.msm/.msp)", BS_PUSHBUTTON, 20, 260, 420, 30, 3012);
-            mk(L"BUTTON", L"OK", BS_DEFPUSHBUTTON, 260, 306, 85, 30, IDOK);
-            mk(L"BUTTON", L"Cancel", BS_PUSHBUTTON, 355, 306, 85, 30, IDCANCEL);
+            mk(L"BUTTON", L"Set LessMSI as .msi Direct Installer (No msiserver)", BS_PUSHBUTTON, 20, 298, 290, 30, 3013);
+            mk(L"BUTTON", L"Restore .msi", BS_PUSHBUTTON, 320, 298, 120, 30, 3014);
+            mk(L"BUTTON", L"OK", BS_DEFPUSHBUTTON, 260, 344, 85, 30, IDOK);
+            mk(L"BUTTON", L"Cancel", BS_PUSHBUTTON, 355, 344, 85, 30, IDCANCEL);
             apply_dwm_dark_titlebar(hwnd, g_app.settings.dark_mode);
             return 0;
         }
@@ -1256,6 +1269,8 @@ LRESULT CALLBACK prefs_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (id == 3010) { run_explorer_integration(1); return 0; }
             if (id == 3011) { run_explorer_integration(0); return 0; }
             if (id == 3012) { run_explorer_integration(2); return 0; }
+            if (id == 3013) { run_explorer_integration(3); return 0; }
+            if (id == 3014) { run_explorer_integration(4); return 0; }
             if (id == IDOK) {
                 bool layout_changed = (g_app.settings.msiexec_layout != (SendMessageW(chk_layout, BM_GETCHECK, 0, 0) == BST_CHECKED));
                 g_app.settings.dark_mode = (SendMessageW(chk_dark, BM_GETCHECK, 0, 0) == BST_CHECKED);
@@ -1303,7 +1318,7 @@ void show_preferences_dialog() {
     }
     RECT prc{};
     GetWindowRect(g_app.hwnd, &prc);
-    int w = S(476), h = S(390);
+    int w = S(476), h = S(428);
     int x = prc.left + ((prc.right - prc.left) - w) / 2;
     int y = prc.top + ((prc.bottom - prc.top) - h) / 2;
     EnableWindow(g_app.hwnd, FALSE);
@@ -1796,6 +1811,62 @@ LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 apply_theme();
             } else if (id == IDM_EDIT_PREFS) {
                 show_preferences_dialog();
+            } else if (id == IDM_TOOLS_DIRECT_INSTALL && g_app.db) {
+                int r = MessageBoxW(hwnd,
+                    L"Install this package directly using LessMSI (no Windows Installer service / msiserver)?\n\n"
+                    L"Yes = Full Native Install (Program Files / HKLM + Shortcuts + CustomActions)\n"
+                    L"No = Per-User Install (No Admin / HKCU + %LocalAppData%\\Programs)\n"
+                    L"Cancel = Abort",
+                    L"LessMSI Direct Install", MB_YESNOCANCEL | MB_ICONQUESTION);
+                if (r == IDYES || r == IDNO) {
+                    lessmsi::InstallOptions iopts;
+                    iopts.per_user = (r == IDNO);
+                    iopts.run_custom_actions = true;
+                    iopts.continue_on_error = g_app.settings.continue_on_error;
+                    iopts.ignore_missing_cabs = g_app.settings.ignore_missing_cabs;
+                    set_status("Running direct native installation...");
+                    auto ir = lessmsi::MsiDirectInstaller::install(g_app.db->path(), iopts);
+                    if (ir.success) {
+                        std::string msg = "Installed " + ir.product_name + " " + ir.product_version +
+                                          " -> " + ir.install_dir + "\n\nFiles: " + std::to_string(ir.files_installed) +
+                                          " | Registry: " + std::to_string(ir.registry_written) +
+                                          " | Shortcuts: " + std::to_string(ir.shortcuts_created) +
+                                          " | CustomActions: " + std::to_string(ir.custom_actions_run) + " run";
+                        set_status("Direct install succeeded -> " + ir.install_dir);
+                        MessageBoxW(hwnd, lessmsi::utf8_to_wstring(msg).c_str(), L"LessMSI Direct Install Complete", MB_OK | MB_ICONINFORMATION);
+                    } else {
+                        set_status("Direct install failed: " + ir.fatal_error);
+                        MessageBoxW(hwnd, lessmsi::utf8_to_wstring(ir.fatal_error).c_str(), L"Direct Install Error", MB_OK | MB_ICONERROR);
+                    }
+                }
+            } else if (id == IDM_TOOLS_PORTABLE_INSTALL && g_app.db) {
+                std::string dest = pick_output_folder(L"Select target folder for sandboxed portable install:");
+                if (!dest.empty()) {
+                    lessmsi::InstallOptions iopts;
+                    iopts.portable_install = true;
+                    iopts.portable_root = dest;
+                    iopts.run_custom_actions = false;
+                    auto ir = lessmsi::MsiDirectInstaller::install(g_app.db->path(), iopts);
+                    std::string msg = ir.success
+                        ? ("Portable install succeeded (" + std::to_string(ir.files_installed) + " files + .reg sidecar) -> " + dest)
+                        : ("Portable install failed: " + ir.fatal_error);
+                    set_status(msg);
+                    MessageBoxW(hwnd, lessmsi::utf8_to_wstring(msg).c_str(), L"LessMSI Portable Install",
+                                MB_OK | (ir.success ? MB_ICONINFORMATION : MB_ICONERROR));
+                }
+            } else if (id == IDM_TOOLS_DIRECT_UNINSTALL && g_app.db) {
+                if (MessageBoxW(hwnd, L"Uninstall this package using its LessMSI Direct Install receipt?",
+                                L"LessMSI Direct Uninstall", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+                    auto ur = lessmsi::MsiDirectInstaller::uninstall(g_app.db->path());
+                    std::string msg = ur.success
+                        ? ("Uninstalled " + ur.product_name + ": removed " + std::to_string(ur.files_removed) +
+                           " file(s), " + std::to_string(ur.shortcuts_removed) + " shortcut(s), " +
+                           std::to_string(ur.registry_removed) + " registry value(s).")
+                        : ("Uninstall failed: " + ur.fatal_error);
+                    set_status(msg);
+                    MessageBoxW(hwnd, lessmsi::utf8_to_wstring(msg).c_str(), L"LessMSI Direct Uninstall",
+                                MB_OK | (ur.success ? MB_ICONINFORMATION : MB_ICONWARNING));
+                }
             } else if (id == IDM_TOOLS_REG_EXPORT && g_app.db) {
                 std::string dest = pick_save_file(L"Registry Files (*.reg)\0*.reg\0All Files (*.*)\0*.*\0", "registry.reg");
                 if (!dest.empty()) {
@@ -2031,6 +2102,10 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR, int ncmdshow) {
 
     HMENU tools_menu = CreatePopupMenu();
     AppendMenuW(tools_menu, MF_STRING, IDM_TOOLS_BROWSE_EXPLORER, L"&Browse Package as Folder in Explorer\tCtrl+E");
+    AppendMenuW(tools_menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(tools_menu, MF_STRING, IDM_TOOLS_DIRECT_INSTALL, L"Direct &Install Package (No msiserver)...");
+    AppendMenuW(tools_menu, MF_STRING, IDM_TOOLS_PORTABLE_INSTALL, L"&Portable Sandboxed Install (with .reg)...");
+    AppendMenuW(tools_menu, MF_STRING, IDM_TOOLS_DIRECT_UNINSTALL, L"Direct &Uninstall Package...");
     AppendMenuW(tools_menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(tools_menu, MF_STRING, IDM_TOOLS_REG_EXPORT, L"Export &Registry (.reg)...");
     AppendMenuW(tools_menu, MF_STRING, IDM_TOOLS_DUMP_CSV, L"Dump All Tables (&CSV)...");

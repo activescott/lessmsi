@@ -119,12 +119,50 @@ bool unregister_shell_namespace(bool per_user) {
     return true;
 }
 
+bool register_msi_direct_handler(bool per_user) {
+    HKEY root = per_user ? HKEY_CURRENT_USER : HKEY_CLASSES_ROOT;
+    std::wstring dir = get_self_dir();
+    std::wstring exec_exe = dir + L"\\lessmsi-exec.exe";
+    std::wstring ico = dir + L"\\lessmsi-gui.exe,0";
+
+    // Take over Msi.Package open/install/uninstall verbs cleanly (reversible via uninstall-msi-handler)
+    const std::wstring open_k = build_key_path(per_user, L"Msi.Package", L"open");
+    const std::wstring inst_k = build_key_path(per_user, L"Msi.Package", L"install");
+    const std::wstring unin_k = build_key_path(per_user, L"Msi.Package", L"uninstall");
+    const std::wstring sfa_k  = build_key_path(per_user, L"SystemFileAssociations\\.msi", L"LessMSIDirectInstall");
+
+    bool ok = reg_set_default_str(root, open_k, L"&Install (LessMSI Direct)", ico) &&
+              reg_set_default_str(root, open_k + L"\\command", L"\"" + exec_exe + L"\" /i \"%1\"");
+    if (!ok) return false;
+    reg_set_default_str(root, inst_k, L"&Install (LessMSI Direct)", ico);
+    reg_set_default_str(root, inst_k + L"\\command", L"\"" + exec_exe + L"\" /i \"%1\"");
+    reg_set_default_str(root, unin_k, L"&Uninstall (LessMSI Direct)", ico);
+    reg_set_default_str(root, unin_k + L"\\command", L"\"" + exec_exe + L"\" /x \"%1\"");
+    reg_set_default_str(root, sfa_k, L"Direct &Install with LessMSI (No msiserver)", ico);
+    reg_set_default_str(root, sfa_k + L"\\command", L"\"" + exec_exe + L"\" /i \"%1\"");
+
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return true;
+}
+
+bool unregister_msi_direct_handler(bool per_user) {
+    HKEY root = per_user ? HKEY_CURRENT_USER : HKEY_CLASSES_ROOT;
+    reg_delete_tree(root, build_key_path(per_user, L"Msi.Package", L"open"));
+    reg_delete_tree(root, build_key_path(per_user, L"Msi.Package", L"install"));
+    reg_delete_tree(root, build_key_path(per_user, L"Msi.Package", L"uninstall"));
+    reg_delete_tree(root, build_key_path(per_user, L"SystemFileAssociations\\.msi", L"LessMSIDirectInstall"));
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return true;
+}
+
 int usage(const std::string& err) {
-    std::cout << "Manages Windows Explorer context menus and Shell Namespace Extension for LessMSI " LESSMSI_VERSION_STRING ".\n\n"
+    std::cout << "Manages Windows Explorer context menus, Shell Namespace Extension, and .msi Direct Installer handler for LessMSI " LESSMSI_VERSION_STRING ".\n\n"
               << "Usage:\n"
               << "  AddWindowsExplorerShortcut add|remove <commandName> <fileClass> [caption shellCommand] [--per-user|--all-users] [--icon path]\n"
               << "  AddWindowsExplorerShortcut install-nse [--per-user|--all-users] [--default-handler]\n"
               << "  AddWindowsExplorerShortcut uninstall-nse [--per-user|--all-users]\n"
+              << "  AddWindowsExplorerShortcut install-msi-handler [--per-user|--all-users]\n"
+              << "  AddWindowsExplorerShortcut uninstall-msi-handler [--per-user|--all-users]\n"
               << "  AddWindowsExplorerShortcut /install | /uninstall\n\n"
               << err << "\n";
     return 100;
@@ -170,6 +208,19 @@ int wmain(int argc, wchar_t** argv) {
     if (pos[0] == L"uninstall-nse") {
         unregister_shell_namespace(per_user);
         std::cout << "Shell Namespace Extension unregistered.\n";
+        return 0;
+    }
+    if (pos[0] == L"install-msi-handler") {
+        if (!register_msi_direct_handler(per_user)) {
+            std::cerr << "Error: Failed to register .msi Direct Installer handler.\n";
+            return -1;
+        }
+        std::cout << "LessMSI Direct Installer (.msi open/install/uninstall) handler registered.\n";
+        return 0;
+    }
+    if (pos[0] == L"uninstall-msi-handler") {
+        unregister_msi_direct_handler(per_user);
+        std::cout << "LessMSI Direct Installer handler removed (restored Windows default).\n";
         return 0;
     }
     if (pos[0] == L"/install" || pos[0] == L"/uninstall") {
