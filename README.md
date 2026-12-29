@@ -2,17 +2,17 @@
   <img src="resources/LessmsiIcon.png" alt="LessMSI Icon" width="112" height="112">
 </p>
 
-# LessMSI 3.3.0 — Native C/C++ Edition & Drop-In MSI Service Replacement
+# LessMSI 3.4.0 — Native C/C++ Edition & Drop-In MSI Service Replacement
 
 A fast, zero-dependency **native C/C++** toolkit with a cross-platform CLI (`lessmsi`), **drop-in `msiexec.exe` replacement** (`lessmsi-exec.exe`), **native replacement Windows Service** (`lessmsi-service.exe`), **drop-in app-local `msi.dll` C-API shim** (`lessmsi-msi.dll`), stable C ABI shared library (`liblessmsi` / `lessmsi.dll`), **Windows Explorer Shell Namespace Extension** (`lessmsi-nse.dll`), and **Fluent-styled native Win32 GUI** (`lessmsi-gui.exe`) to **directly install, uninstall, browse, inspect, security-audit, diff, verify, extract, and edit** Windows Installer (`.msi`), Merge Module (`.msm`), Patch (`.msp`), and Transform (`.mst`) packages.
 
-![LessMSI 3.3.0 Dark Mode UI](screenshots/lessmsi-gui-dark.png)
+![LessMSI 3.4.0 Dark Mode UI](screenshots/lessmsi-gui-dark.png)
 
 > **Pure Native C++17**: Self-contained OLE2/CFBF structured storage reader & writer, MSI relational database parser & writer, MS-CAB decompressor (NONE, MSZIP, **Quantum**, LZX, multi-volume spanning sets) + MSZIP compressor, and full MSI Condition/Directory/Registry/Shortcut/CustomAction direct installer. Zero `.NET Framework`, `msi.dll`, or external `mspack.dll` runtime dependencies. The legacy C# implementation is preserved under [`legacy-csharp/`](legacy-csharp/).
 
 ---
 
-## Highlights in 3.3.0
+## Highlights in 3.4.0
 
 ### Drop-In Windows Installer (`msiserver` / `msiexec` / `msi.dll`) Replacement Suite
 - **Direct MSI Install & Uninstall Engine (`MsiDirectInstaller`)**: Installs and uninstalls `.msi` packages **directly without the Windows Installer Service (`msiserver`)** — evaluates MSI `Condition` expressions, expands formatted strings (`[Property]`, `[#FileKey]`, `[~]`, `[%Env]`), resolves `Directory`/`Feature`/`Component` trees, extracts CAB/loose files + `CreateFolder` + `DuplicateFile`, writes `Registry` keys, creates Start Menu/Desktop `.lnk` shortcuts, updates `Environment` & `IniFile`, runs standard EXE/script `CustomAction`s natively, registers Add/Remove Programs (`Uninstall`) entries, and saves JSON install receipts for clean `/x` uninstallation.
@@ -31,7 +31,7 @@ A fast, zero-dependency **native C/C++** toolkit with a cross-platform CLI (`les
 
 ## Downloads
 
-Prebuilt binaries (Windows x64/x86 portable ZIPs + Inno Setup `lessmsi-3.3.0-setup.exe`, macOS Universal `.tar.gz`, Linux x86_64 `.tar.gz`, `lessmsi-exec.exe`, `lessmsi-service.exe`, `lessmsi-msi.dll`, `lessmsi-nse.dll`, C ABI shared libraries + headers, and `SHA256SUMS.txt`) are published on [GitHub Releases](https://github.com/testednation/lessmsi/releases/tag/v3.3.0).
+Prebuilt binaries (Windows x64/x86 portable ZIPs + Inno Setup `lessmsi-3.4.0-setup.exe`, macOS Universal `.tar.gz`, Linux x86_64 `.tar.gz`, `lessmsi-exec.exe`, `lessmsi-service.exe`, `lessmsi-msi.dll`, `lessmsi-nse.dll`, C ABI shared libraries + headers, and `SHA256SUMS.txt`) are published on [GitHub Releases](https://github.com/testednation/lessmsi/releases/tag/v3.4.0).
 
 ---
 
