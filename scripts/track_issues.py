@@ -3,8 +3,8 @@
 LessMSI Automated Issue Tracker & Upstream Sync Tool.
 
 Fetches open issues from upstream (activescott/lessmsi) and this fork (testednation/lessmsi),
-cross-references them against docs/issues-status.json, generates ISSUES.md, and optionally
-opens deduplicated tracking issues on testednation/lessmsi for newly discovered upstream issues.
+cross-references them against docs/issues-status.json, and generates ISSUES.md.
+It does not create issues.
 """
 
 import argparse
@@ -92,7 +92,7 @@ def ensure_label(repo: str, name: str, color: str, desc: str, token: str | None)
 def main() -> int:
     parser = argparse.ArgumentParser(description="Track upstream and fork issues for LessMSI.")
     parser.add_argument("--sync-fork-issues", action="store_true",
-                        help="Create deduplicated tracking issues on fork for new untracked upstream issues.")
+                        help="Ignored. Automatic creation of fork tracking issues is disabled.")
     parser.add_argument("--max-create", type=int, default=10,
                         help="Maximum number of new tracking issues to open per run.")
     args = parser.parse_args()
@@ -115,22 +115,6 @@ def main() -> int:
         print(f"Note: could not read fork issues ({e})", file=sys.stderr)
         fork_issues = []
 
-    # Also fetch closed fork issues to avoid recreating already-closed upstream sync issues
-    try:
-        raw_fork_all = gh_api_get(f"repos/{fork_repo}/issues?state=all", token)
-        existing_sync_refs = set()
-        for fi in raw_fork_all:
-            if "pull_request" in fi:
-                continue
-            title = fi.get("title", "")
-            body = fi.get("body") or ""
-            for up in upstream_issues:
-                marker = f"{upstream_repo}#{up['number']}"
-                if marker in title or marker in body or f"[Upstream #{up['number']}]" in title:
-                    existing_sync_refs.add(up["number"])
-    except Exception:
-        existing_sync_refs = set()
-
     fixed_list = []
     monitored_list = []
     untracked_list = []
@@ -147,40 +131,10 @@ def main() -> int:
         else:
             untracked_list.append(issue)
 
-    created_count = 0
-    if args.sync_fork_issues and token and untracked_list:
-        ensure_label(fork_repo, "upstream-sync", "0e8a16", "Mirrored from activescott/lessmsi", token)
-        ensure_label(fork_repo, "triage", "fbca04", "Needs investigation in LessMSI C/C++", token)
-        for issue in untracked_list:
-            if created_count >= args.max_create:
-                break
-            if issue["number"] in existing_sync_refs:
-                continue
-            # Skip pure meta/dependency bot issues
-            labels = [lb["name"].lower() for lb in issue.get("labels", [])]
-            if "dependencies" in labels:
-                continue
-            title = f"[Upstream #{issue['number']}] {issue['title']}"
-            body_preview = (issue.get("body") or "").strip()[:1500]
-            body = (
-                f"Automatically tracked from upstream issue {upstream_repo}#{issue['number']} "
-                f"({issue['html_url']}).\n\n"
-                f"### Upstream Summary\n\n"
-                f"{body_preview}\n\n"
-                f"---\n"
-                f"*Status in LessMSI {manifest['current_version']} (Native C/C++): needs triage. "
-                f"Once resolved or classified, add `\"{issue['number']}\"` to `docs/issues-status.json`.*"
-            )
-            try:
-                created = gh_api_post(
-                    f"repos/{fork_repo}/issues",
-                    {"title": title, "body": body, "labels": ["upstream-sync", "triage"]},
-                    token,
-                )
-                print(f"Created fork tracking issue #{created.get('number')} for upstream #{issue['number']}")
-                created_count += 1
-            except Exception as e:
-                print(f"Warning: failed creating tracking issue for #{issue['number']}: {e}", file=sys.stderr)
+    # Automatic issue creation is disabled because copied upstream text re-notified @mentioned users.
+    # The flag is still accepted so the existing workflow keeps updating the dashboard.
+    if args.sync_fork_issues:
+        print("Automatic fork issue creation is disabled; updating the dashboard only.")
 
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
