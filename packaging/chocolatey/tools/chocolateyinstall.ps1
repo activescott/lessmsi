@@ -5,11 +5,11 @@ $toolsDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $packageArgs = @{
     packageName    = 'lessmsi'
     unzipLocation  = $toolsDir
-    url            = 'https://github.com/testednation/lessmsi/releases/download/v3.3.0/lessmsi-3.3.0-win32-portable.zip'
-    checksum       = 'b987e0ae6d2f55da94bb0b3f28e213951a3556f608d64847f2a3b2cbc3d7ff9c'
+    url            = 'https://github.com/testednation/lessmsi/releases/download/v3.4.0/lessmsi-3.4.0-win32-portable.zip'
+    checksum       = 'a94fbd57bf325d24f508e3ddf6db2c44a403d1521f779ed13191e9c57055e008'
     checksumType   = 'sha256'
-    url64bit       = 'https://github.com/testednation/lessmsi/releases/download/v3.3.0/lessmsi-3.3.0-win64-portable.zip'
-    checksum64     = 'b31a15720d26494bc6d19c19ed795793fde017a17a3bb5c20a4ae73c497f3d4b'
+    url64bit       = 'https://github.com/testednation/lessmsi/releases/download/v3.4.0/lessmsi-3.4.0-win64-portable.zip'
+    checksum64     = '71f14634c1012086fca2e90f3da9eeede1436d847ed65be10b04d5f563309bf9'
     checksumType64 = 'sha256'
 }
 
