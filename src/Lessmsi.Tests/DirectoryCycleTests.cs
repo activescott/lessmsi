@@ -1,7 +1,9 @@
 using System;
 using System.Threading;
 using LessIO;
+using LessMsi.Gui;
 using LessMsi.Gui.Model;
+using LessMsi.Gui.Resources.Languages;
 using LessMsi.Msi;
 using Microsoft.Tools.WindowsInstallerXml.Msi;
 using Xunit;
@@ -44,6 +46,19 @@ namespace LessMsi.Tests
             });
 
             Assert.IsType<System.IO.InvalidDataException>(error);
+        }
+
+        [Fact]
+        public void GuiStatusBarShowsErrorOnDirectoryCycle()
+        {
+            var root = PrepareTestDir("Gui");
+            var msi = CraftCyclicMsi(root);
+
+            using (var form = new MainForm(msi.PathString))
+            {
+                Assert.StartsWith(Strings.ERROR, form.statusPanelDefault.Text);
+                Assert.Contains("is its own ancestor", form.statusPanelDefault.Text);
+            }
         }
 
         private static Exception RunWithTimeout(Action action)
