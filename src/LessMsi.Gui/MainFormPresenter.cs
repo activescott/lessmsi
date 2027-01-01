@@ -541,7 +541,9 @@ namespace LessMsi.Gui
 				LoadStreams();
 				View.NotifyNewFileLoaded();
 				if (_viewFilesError != null)
+				{
 					Error(string.Concat(Strings.ViewFilesError, _viewFilesError.Message), _viewFilesError);
+				}
 			}
 			catch (Exception eCatchAll)
 			{
