@@ -46,6 +46,8 @@ namespace LessMsi.Gui
 	{
 		private readonly MainForm _view;
         private SortableBindingList<MsiFileItemView> fileDataSource;
+        // The later steps of LoadCurrentFile reset the status bar, so the file list error is shown again at the end.
+        private Exception _viewFilesError;
 
 		public MainFormPresenter(MainForm view)
 		{
@@ -106,6 +108,7 @@ namespace LessMsi.Gui
         /// <param name="msidb">The msi database.</param>
         private void ViewFiles(Database msidb)
         {
+            _viewFilesError = null;
             if (msidb == null)
                 return;
 
@@ -135,6 +138,7 @@ namespace LessMsi.Gui
                 }
                 catch (Exception eUnexpected)
                 {
+                    _viewFilesError = eUnexpected;
                     Error(string.Concat(Strings.ViewFilesError, eUnexpected.Message), eUnexpected);
                 }
             }
@@ -536,6 +540,10 @@ namespace LessMsi.Gui
 				UpdateMSiTableGrid();
 				LoadStreams();
 				View.NotifyNewFileLoaded();
+				if (_viewFilesError != null)
+				{
+					Error(string.Concat(Strings.ViewFilesError, _viewFilesError.Message), _viewFilesError);
+				}
 			}
 			catch (Exception eCatchAll)
 			{
